@@ -1,0 +1,53 @@
+package com.zoronext.noroot
+
+import android.app.Application
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * حاوية مشتركة بين الخدمات (بدون روت):
+ *  - نتائج Vision ESP من ScreenCaptureService إلى EspOverlay/AimAssist
+ *  - إعدادات التبديل من النافذة العائمة
+ */
+data class Target(
+    val cx: Float,      // مركز افقي 0..1
+    val cy: Float,      // مركز عمودي 0..1
+    val w: Float,       // عرض الصندوق 0..1
+    val h: Float,       // ارتفاع الصندوق 0..1
+    val score: Float,   // ثقة 0..1
+)
+
+object Shared {
+    /** أهداف شاشة حالية (مصفوفة وحدة نسبية) */
+    private val _targets = MutableStateFlow<List<Target>>(emptyList())
+    val targets: StateFlow<List<Target>> = _targets
+
+    fun publish(t: List<Target>) { _targets.value = t }
+
+    /* ---------- الإعدادات ---------- */
+    var espBoxes    = true   // صناديق على الأعداء
+    var espLines    = true   // خط من مركز الشاشة للهدف
+    var espInfo     = true   // بيانات تقديرية (حجم الهدف/الثقة)
+    var aimEnabled  = false  // Aim Assist (دفع اللمسة)
+    var aimStrength = 0.55f  // 0..1 : سرعة التصحيح
+    var detectorFps = 15     // معدل تحليل الشاشة
+    var maxYTargets = 6      // اقصى عدد اهداف
+
+    /** نطاقات HSV الخاصة بلون زي/شعار الخصم على جهازك (تُعاير من الإعدادات) */
+    var hueLow  = 340f
+    var hueHigh = 20f
+    var satMin  = 0.35f
+    var valMin  = 0.45f
+
+    val _dirty = MutableStateFlow(System.currentTimeMillis())
+    val frameClock: StateFlow<Long> = _dirty
+    fun markFrame() { _dirty.value = System.currentTimeMillis() }
+}
+
+class App : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+    }
+    companion object { lateinit var instance: App }
+}

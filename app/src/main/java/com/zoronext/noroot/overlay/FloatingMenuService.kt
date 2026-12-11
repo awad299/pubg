@@ -1,0 +1,171 @@
+package com.zoronext.noroot.overlay
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
+import android.provider.Settings
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.CompoundButton
+import android.widget.LinearLayout
+import android.widget.Switch
+import android.widget.TextView
+import com.zoronext.noroot.App
+import com.zoronext.noroot.Shared
+import com.zoronext.noroot.capture.ScreenCaptureService
+
+/**
+ * زر الجوهرة العائم + لوحة مفاتيح تشغيل مثل لوحات المود مينو — برمجي بالكامل بدون layouts.
+ */
+class FloatingMenuService : android.app.Service() {
+
+    private var wm: WindowManager? = null
+    private var bubble: LinearLayout? = null
+    private var panel: LinearLayout? = null
+
+    override fun onBind(intent: Intent?) = null
+
+    @SuppressLint("ClickableViewAccessibility", "UseSwitchCompatOrMaterialCode")
+    override fun onCreate() {
+        super.onCreate()
+        if (!Settings.canDrawOverlays(this)) { stopSelf(); return }
+        wm = getSystemService(WINDOW_SERVICE) as WindowManager
+
+        val dp = { v: Int ->
+            TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
+        }
+
+        /* ===== الزر ===== */
+        val b = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundRound(Color.parseColor("#CC101828"))
+        }
+        val lbl = TextView(this).apply {
+            text = "Z"; setTextColor(Color.WHITE); textSize = 20f
+            gravity = Gravity.CENTER
+        }
+        b.addView(lbl, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+
+        val blp = WindowManager.LayoutParams(dp(52), dp(52),
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = dp(24); y = dp(140)
+        }
+        wm!!.addView(b, blp)
+
+        var downX = 0f; var downRawX = 0f; var downY = 0f; var downRawY = 0f
+        var moved = false
+        b.setOnTouchListener { _, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = blp.x.toFloat(); downY = blp.y.toFloat()
+                    downRawX = ev.rawX; downRawY = ev.rawY; moved = false; true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val nx = downX + (ev.rawX - downRawX); val ny = downY + (ev.rawY - downRawY)
+                    if (Math.abs(ev.rawX - downRawX) > 8 || Math.abs(ev.rawY - downRawY) > 8) moved = true
+                    blp.x = nx.toInt(); blp.y = ny.toInt(); true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!moved) togglePanel(dp)
+                    true
+                }
+                else -> false
+            }
+        }
+        bubble = b
+
+        /* ===== اللوحة ===== */
+        val p = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(10), dp(14), dp(12))
+            setBackgroundRound(Color.parseColor("#EE0B111E"))
+        }
+        fun title(t: String) = p.addView(TextView(this).apply {
+            text = t; setTextColor(Color.WHITE); textSize = 15f
+            setPadding(0, dp(6), 0, dp(4))
+        })
+        fun sw(label: String, init: () -> Boolean, onChange: (Boolean) -> Unit): CompoundButton {
+            val s = Switch(this)
+            s.text = label; s.setTextColor(Color.WHITE); s.isChecked = init()
+            s.setOnCheckedChangeListener { _, checked -> onChange(checked) }
+            val wrap = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(4), 0, dp(4)) }
+            wrap.addView(s)
+            p.addView(wrap)
+            return s
+        }
+        fun btn(text: String, onClick: (Context) -> Unit) {
+            p.addView(Button(this).apply {
+                this.text = text
+                setBackgroundColor(Color.parseColor("#17263C")); setTextColor(Color.WHITE)
+                setOnClickListener { onClick(this@FloatingMenuService) }
+            })
+        }
+
+        title("⚙️ ZORO NOROOT")
+        sw("ESP صناديق", { Shared.espBoxes }, { Shared.espBoxes = it; refreshEsp() })
+        sw("خطوط تصويب", { Shared.espLines }, { Shared.espLines = it; refreshEsp() })
+        sw("معلومات الهدف", { Shared.espInfo }, { Shared.espInfo = it; refreshEsp() })
+        sw("Aim Assist", { Shared.aimEnabled }, { Shared.aimEnabled = it })
+
+        title("قوة التصحيح: ${(Shared.aimStrength * 100).toInt()}%")
+        btn("قوة + ", { Shared.aimStrength = (Shared.aimStrength + 0.1f).coerceAtMost(0.9f) })
+        btn("قوة − ", { Shared.aimStrength = (Shared.aimStrength - 0.1f).coerceAtLeast(0.1f) })
+
+        title("محرك الرؤية")
+        btn("FPS + (${Shared.detectorFps})", {
+            Shared.detectorFps = if (Shared.detectorFps >= 30) 10 else Shared.detectorFps + 5
+        })
+        btn("إيقاف سنابات الشاشة", { ScreenCaptureService.stop(this) })
+
+        p.visibility = LinearLayout.GONE
+        val plp = WindowManager.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT).apply {
+            gravity = Gravity.TOP or Gravity.START; x = dp(20); y = dp(200)
+        }
+        wm!!.addView(p, plp)
+        panel = p
+    }
+
+    private fun refreshEsp() {
+        val ctx = App.instance
+        if (Shared.espBoxes || Shared.espLines || Shared.espInfo) EspOverlayService.start(ctx)
+        else EspOverlayService.stop(ctx)
+    }
+
+    private fun togglePanel(@Suppress("UNUSED_PARAMETER") dp: (Int) -> Int) {
+        panel?.visibility =
+            if (panel?.visibility == LinearLayout.VISIBLE) LinearLayout.GONE
+            else LinearLayout.VISIBLE
+    }
+
+    private fun LinearLayout.setBackgroundRound(colorHex: String) {
+        background = GradientDrawable().apply {
+            setColor(Color.parseColor(colorHex))
+            cornerRadius = 26f
+        }
+    }
+
+    override fun onDestroy() {
+        try { wm?.removeViewImmediate(bubble) } catch (_: Throwable) {}
+        try { wm?.removeViewImmediate(panel) } catch (_: Throwable) {}
+        super.onDestroy()
+    }
+
+    companion object {
+        fun start(ctx: Context) = ctx.startService(Intent(ctx, FloatingMenuService::class.java))
+        fun stop(ctx: Context) = ctx.stopService(Intent(ctx, FloatingMenuService::class.java))
+    }
+}
