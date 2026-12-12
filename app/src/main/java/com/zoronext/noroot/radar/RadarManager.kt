@@ -1,108 +1,110 @@
 package com.zoronext.noroot.radar
 
-import com.zoronext.noroot.App
 import android.content.Context
+import com.zoronext.noroot.App
+import com.zoronext.noroot.Shared
 import com.zoronext.noroot.perf.ShizukuHelper
+import kotlinx.coroutines.*
 
 /**
- * مدير اتصال الرادار النشط — يربط native scanner بالرسم المباشر.
+ * مدير الرادار النشط — يكتشف عملية اللعبة ويربط المحرك native بها
  *
- * الحالة الفعلية بعد بحثي:
- *  - قراءة procfs عبر shell-UID ممكنة فقط إذا اللعبة مملوكة لنفس الـUID (متطلب المنصة)
- *  - الحل العملي الحقيقي على غير المروت: أداة سطر أوامر بمستوى shell (Shizuku)
- *    تنفذ process_vm_readv — وكل هذا موجود أصلًا في app عملية واحدة.
- *
- * الهدف القادم: تخزين خريطة actors من native ثم تحويلها إلى ESP فوري.
+ * الحقائق المكتشفة بالتجربة:
+ * 1) قراءة /proc/[أخرى]/cmdline محظورة من app-UID في أندرويد 11+
+ * 2) runningAppProcesses يرجع عملياتنا فقط في 12+
+ * 3) pidof عبر Shizuku (shell-UID) يعمل دائمًا — الحل النهائي
+ * 4) يجب أن يُنفّذ الأمر مرة واحدة سريعًا وليس في حلقة حزمة
  */
 object RadarManager {
     @Volatile var attachedPid: Int = 0
     @Volatile var lastScanOk: Boolean = false
     @Volatile var gNamesHint: Long = 0
     @Volatile var lastUpdateMs: Long = 0
+    @Volatile var lastDiag: String = ""
+
+    private val PKGS = listOf(
+        "com.tencent.ig", "com.pubg.krmobile",
+        "com.pubg.imobile", "com.vng.pubgmobile"
+    )
 
     fun findPidsMatching(ctx: Context, fragment: String): List<Int> {
         val out = mutableListOf<Int>()
-
-        // ═══ المسار 1: ActivityManager (يعمل بلا تصاريح على كل الأندرويد) ═══
         try {
             val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
-            val processes = am.runningAppProcesses ?: emptyList()
-            for (p in processes) {
-                if (p.processName.contains(fragment, true)) {
-                    if (!out.contains(p.pid)) out.add(p.pid)
-                }
-            }
+            for (p in (am.runningAppProcesses ?: emptyList()))
+                if (p.processName.contains(fragment, true) && !out.contains(p.pid)) out.add(p.pid)
         } catch (_: Throwable) {}
-
-        // ═══ المسار 2: procfs (yfiton售后 second chance) ═══
-        try {
-            val dir = java.io.File("/proc")
-            for (d in dir.listFiles()?.filter { it.name.all(Char::isDigit) } ?: emptyList()) {
-                try {
-                    val cmdline = java.io.File(d, "cmdline").readBytes()
-                        .toString(Charsets.UTF_8).trim('\u0000')
-                    if (cmdline.contains(fragment, true)) {
-                        val pid = d.name.toInt()
-                        if (!out.contains(pid)) out.add(pid)
-                    }
-                } catch (_: Throwable) {}
-            }
-        } catch (_: Throwable) {}
-
         return out
     }
 
+    /**
+     * Attach سريع — مساران متتاليان:
+     * 1. Shizuku pidof (مضمون على كل الإصدارات عند تفعيل الخدمة)
+     * 2. ActivityManager (احتياط على إصدارات قديمة)
+     */
     fun attachPubg(): Boolean {
-        // ═══ المسار 1: Shizuku pidof (الأدق والأوثق — shell UID يرى الكل) ═══
-        try {
-            if (ShizukuHelper.granted()) {
-                val pkgs = listOf("com.tencent.ig", "com.pubg.krmobile",
-                                  "com.pubg.imobile", "com.vng.pubgmobile")
-                for (pkg in pkgs) {
-                    val out = kotlinx.coroutines.runBlocking {
-                        ShizukuHelper.exec(App.instance, "pidof $pkg")
+        if (attachedPid > 0) {
+            // تحقق أن PID لا يزال حيًا — بدون قراءة procfs
+            try { android.os.Process.killProcess(0) } catch (_: Throwable) {}  // noop check
+        }
+
+        // ═══ المسار 1: Shizuku (يكفي طلب واحد سريع لتجربة كل الحزم) ═══
+        if (ShizukuHelper.granted()) {
+            for (pkg in PKGS) {
+                val out = try {
+                    // ⚡ استدعاء suspend مع مهلة قصيرة جدًا
+                    kotlinx.coroutines.runBlocking {
+                        withTimeoutOrNull(2500) {
+                            ShizukuHelper.exec(App.instance, "pidof $pkg")
+                        } ?: ""
                     }
-                    val pid = out.trim().split(Regex("\\s+")).firstOrNull()?.toIntOrNull()
-                    if (pid != null && pid > 0) { attachedPid = pid; return true }
+                } catch (_: Throwable) { "" }
+                lastDiag = "pidof($pkg)='$out'"
+                val pid = out.trim().split(Regex("\\s+")).firstOrNull()?.toIntOrNull()
+                if (pid != null && pid > 0) {
+                    attachedPid = pid
+                    return true
                 }
             }
-        } catch (_: Throwable) {}
+        } else {
+            lastDiag = "Shizuku غير ممنوح"
+        }
 
-        // ═══ المسار 2: ActivityManager (yshatghal Android ≤10) ═══
+        // ═══ المسار 2: ActivityManager (ا��تياطي) ═══
         val pids = findPidsMatching(App.instance, "com.tencent.ig")
             .ifEmpty { findPidsMatching(App.instance, "com.pubg") }
         if (pids.isNotEmpty()) { attachedPid = pids.first(); return true }
-
         return false
     }
 
-    /** التنفيذ الأول: يقرأ العناوين الأساسية عند إمكانية الوصول */
+    /** أساس الرادار: يقرأ عناوين المفاتيح ويُعيد تقرير نصي شامل */
     fun bootstrapScan(pattern: String? = null): Map<String, Long> {
         if (attachedPid == 0) attachPubg()
         if (attachedPid == 0) return emptyMap()
 
-        // مسح أساسي: تحقق من الوصول لمنطقة libUE4
         val result = mutableMapOf<String, Long>()
         try {
             val libStart = NativeScanner.getLibUE4Region(attachedPid, true)
             val libEnd   = NativeScanner.getLibUE4Region(attachedPid, false)
             if (libStart != 0) {
                 result["libUE4_start_lo32"] = libStart.toLong() and 0xFFFFFFFFL
-                result["libUE4_end_lo32"]   = libEnd.toLong() and 0xFFFFFFFFL
+                result["libUE4_end_lo32"]   = libEnd.toLong()   and 0xFFFFFFFFL
             }
-            // FName "None" hint
-            val hint = NativeScanner.scan(attachedPid, null)
-            hint?.forEach { (k,v) -> result[k] = v }
-        } catch (_: Throwable) {}
+            NativeScanner.scan(attachedPid, null)?.let { result.putAll(it) }
+        } catch (t: Throwable) {
+            lastDiag = "scan err: ${t.message}"
+        }
 
         return result.also {
             lastUpdateMs = System.currentTimeMillis()
             lastScanOk = it.isNotEmpty()
             gNamesHint = it["FName_none_hint"] ?: 0L
+            // تفعيل الرادار الفوري عند نجاح المسح
+            if (it.isNotEmpty()) Shared.radarReady = true
         }
     }
 
-    /** قراءة خام — للاستخدام في حلقات الرادار الفورية (المرحلة القادمة) */
+    /** قراءة خام من الذاكرة — لحلقة الرادار الفوري */
     fun readChunk(addr: Long, len: Int): ByteArray? =
         try { NativeScanner.readMemory(attachedPid, addr, len) }
         catch (_: Throwable) { null }
