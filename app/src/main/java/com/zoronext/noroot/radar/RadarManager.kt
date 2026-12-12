@@ -48,17 +48,10 @@ object RadarManager {
             try { android.os.Process.killProcess(0) } catch (_: Throwable) {}  // noop check
         }
 
-        // ═══ المسار 1: Shizuku (يكفي طلب واحد سريع لتجربة كل الحزم) ═══
+        // ═══ المسار 1: Shizuku execShell (sync 4s cap) ═══
         if (ShizukuHelper.granted()) {
             for (pkg in PKGS) {
-                val out = try {
-                    // ⚡ استدعاء suspend مع مهلة قصيرة جدًا
-                    kotlinx.coroutines.runBlocking {
-                        withTimeoutOrNull(2500) {
-                            ShizukuHelper.exec(App.instance, "pidof $pkg")
-                        } ?: ""
-                    }
-                } catch (_: Throwable) { "" }
+                val out = ShizukuHelper.execShell("pidof $pkg")
                 lastDiag = "pidof($pkg)='$out'"
                 val pid = out.trim().split(Regex("\\s+")).firstOrNull()?.toIntOrNull()
                 if (pid != null && pid > 0) {

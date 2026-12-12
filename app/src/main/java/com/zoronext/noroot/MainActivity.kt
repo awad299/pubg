@@ -147,21 +147,19 @@ class MainActivity : AppCompatActivity() {
                     val result = RadarManager.bootstrapScan(null)
                     sb.append("📚 نتائج قراءة الذاكرة:\n")
                     if (result.isEmpty()) {
-                        sb.append("  — محجوب (needs Shizuku shell-UID)\n")
-                        sb.append("  ← فعّل Shizuku من الزر بالأسفل ثم أعد الضغط")
+                        sb.append("  — محجوب/فشل (\n")
+                        sb.append("  🔍 التشخيص الداخلي: ${RadarManager.lastDiag}\n")
+                        sb.append("  ← أرسل لي هذه النافذة بالضبط")
                     } else {
                         for ((k, v) in result.entries.take(6)) {
                             sb.append("  ").append(k).append(" → 0x")
                                .append(java.lang.Long.toHexString(v)).append("\n")
                         }
                         sb.append("\n✅ قراءة حية من ذاكرة ببجي — نجح كامل!")
-
-                        // تفعيل الرادار الفوري بعد نجاح الـbootstrap
                         Shared.radarReady = true
                         Shared.memoryRadar = true
                         sb.append("\n\n⚡ الرادار الفوري (ذاكرة) أصبح مفعلًا")
-                        sb.append("\n   البصري (القديم) أصبح خطة بديلة تلقائيًا")
-                        sb.append("\n   🎯 ادخل أي مباراة تدريب وستبدأ صناديق فورية بدقة أسماء ودم")
+                        sb.append("\n   🎯 ادخل أي مباراة تدريب وستبدأ صناديق فورية")
                     }
                 } else if (!shizGrants) {
                     sb.append("💡 الحل المضمون: تفعيل Shizuku (3 دقائق مرة واحدة)\n")
@@ -169,7 +167,9 @@ class MainActivity : AppCompatActivity() {
                     sb.append("  2) افتحه ← إقران لاسلكي (اتبع معالج الإعداد)\n")
                     sb.append("  3) اضغط تشغيل ← ارجع هنا ← أعطِ الإذن ← أعد الزر")
                 } else {
-                    sb.append("افتح ببجي وأبقه في المقدمة ثم أعد الضغط.")
+                    sb.append("❌ لم تُكتشف عملية اللعبة عبر Shizuku either.")
+                    sb.append("\n  🔍 التشخيص الداخلي: ${RadarManager.lastDiag}")
+                    sb.append("\n\n💡 الحل: انسخ رسالة التشخيص وأرسلها لي.")
                 }
                 withContextMain(sb.toString())
             }
