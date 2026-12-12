@@ -58,6 +58,7 @@ object ShizukuHelper {
         val args = Shizuku.UserServiceArgs(
             ComponentName(BuildConfigHolder.PKG, CmdService::class.java.name)
         ).daemon(true).tag("zoro-cmd").version(2)
+         .processNameSuffix("cmd")   // ← الشازن المطلوب في Shizuku 13+: بدونها ينهار الربط
 
         val conn = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
