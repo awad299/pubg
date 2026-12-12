@@ -147,7 +147,7 @@ class MainActivity : AppCompatActivity() {
                     val result = RadarManager.bootstrapScan(null)
                     sb.append("📚 نتائج قراءة الذاكرة:\n")
                     if (result.isEmpty()) {
-                        sb.append("  — محجوب (یحتاج Shizuku shell-UID)\n")
+                        sb.append("  — محجوب (needs Shizuku shell-UID)\n")
                         sb.append("  ← فعّل Shizuku من الزر بالأسفل ثم أعد الضغط")
                     } else {
                         for ((k, v) in result.entries.take(6)) {
@@ -155,6 +155,13 @@ class MainActivity : AppCompatActivity() {
                                .append(java.lang.Long.toHexString(v)).append("\n")
                         }
                         sb.append("\n✅ قراءة حية من ذاكرة ببجي — نجح كامل!")
+
+                        // تفعيل الرادار الفوري بعد نجاح الـbootstrap
+                        Shared.radarReady = true
+                        Shared.memoryRadar = true
+                        sb.append("\n\n⚡ الرادار الفوري (ذاكرة) أصبح مفعلًا")
+                        sb.append("\n   البصري (القديم) أصبح خطة بديلة تلقائيًا")
+                        sb.append("\n   🎯 ادخل أي مباراة تدريب وستبدأ صناديق فورية بدقة أسماء ودم")
                     }
                 } else if (!shizGrants) {
                     sb.append("💡 الحل المضمون: تفعيل Shizuku (3 دقائق مرة واحدة)\n")

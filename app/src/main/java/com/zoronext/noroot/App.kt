@@ -40,6 +40,13 @@ object Shared {
     /** وضع التشخيص البصري: يعرض كل ما "يراه" المحرك قبل الفلاتر */
     var debugMode = false
 
+    /* ═══ الرادار الفوري (ذاكرة) — الأولوية إن كان جاهزًا ═══ */
+    var memoryRadar = true     // مفعّل افتراضيًا
+    var radarReady = false     // يصير true بعد أول BootstrapScan ناجح عبر Shizuku
+    var worldPtr: Long = 0L
+    var gNamesBase: Long = 0L
+    var libUE4Base: Long = 0L
+
     /* ---------- الإعدادات ---------- */
     var espBoxes    = true   // صناديق على الأعداء
     var espLines    = true   // خط من مركز الشاشة للهدف

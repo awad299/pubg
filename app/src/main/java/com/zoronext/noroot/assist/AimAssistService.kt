@@ -55,12 +55,29 @@ class AimAssistService : AccessibilityService() {
             running = true
             while (running) {
                 try {
-                    if (Shared.gameVisible && Shared.accCaptureActive) shoot()      // رادار داخل اللعبة فقط
-                    if (Shared.ghostMode.not() && Shared.aimEnabled && Shared.gameVisible) step()  // اللمس فقط في الوضع العادي
+                    // ═══ الرادار الفوري (ذاكرة) أولوية — البصري خطة بديلة فقط ═══
+                    if (Shared.gameVisible && Shared.memoryRadar && Shared.radarReady) {
+                        memoryRadarTick()          // قراءة أهداف من الذاكرة كل 100ms — فوري
+                    } else if (Shared.gameVisible && Shared.accCaptureActive) {
+                        shoot()                    // الرادار البصري (fallback)
+                    }
+                    if (Shared.ghostMode.not() && Shared.aimEnabled && Shared.gameVisible) step()
                     if (Shared.vibAlert && Shared.gameVisible) proximityAlert()
-                    SystemClock.sleep(14L)
+                    SystemClock.sleep(if (Shared.memoryRadar && Shared.radarReady) 10L else 14L)
                 } catch (_: Throwable) { }
             }
+        }
+
+        /** ═══ الحلقة الفورية: قراءة الذاكرة 10x/ثانية — بلا صور إطلاقًا ═══ */
+        private var mrLast = 0L
+        private fun memoryRadarTick() {
+            val now = System.currentTimeMillis()
+            if (now - mrLast < 100) return   // 10 Hz
+            mrLast = now
+            val ents = com.zoronext.noroot.radar.MemoryRadar.readEntities() ?: return
+            if (ents.isEmpty()) return
+            Shared.publish(ents)
+            Shared.markFrame()
         }
 
         /** إنذار اهتزاز لطيف عند دخول هدف في دائرة الخطر (بديل اللمس الآمن 100%) */
