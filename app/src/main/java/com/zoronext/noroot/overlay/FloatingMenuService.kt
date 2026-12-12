@@ -11,6 +11,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.Button
 import android.widget.CompoundButton
 import android.widget.LinearLayout
@@ -151,9 +152,9 @@ class FloatingMenuService : android.app.Service() {
             else LinearLayout.VISIBLE
     }
 
-    private fun LinearLayout.setBackgroundRound(colorHex: String) {
+    private fun LinearLayout.setBackgroundRound(colorInt: Int) {
         background = GradientDrawable().apply {
-            setColor(Color.parseColor(colorHex))
+            setColor(colorInt)
             cornerRadius = 26f
         }
     }

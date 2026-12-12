@@ -40,7 +40,7 @@ object EspEngine {
 
         // 2) Components (بسيط BFS)
         val visited = ByteArray(smallW * smallH)
-        val raw = ArrayList<floatArrayOf>()
+        val raw = ArrayList<FloatArray>()
         val queue = ArrayDeque<Int>(512)
         var idx = 0
         while (idx < mask.size) {

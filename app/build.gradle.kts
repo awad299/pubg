@@ -7,6 +7,15 @@ android {
     namespace = "com.zoronext.noroot"
     compileSdk = 34
 
+    signingConfigs {
+        create("release") {
+            storeFile = rootProject.file("keystore/zoronext.keystore")
+            storePassword = "zoro12345"
+            keyAlias = "zoronext"
+            keyPassword = "zoro12345"
+        }
+    }
+
     defaultConfig {
         applicationId = "com.zoronext.noroot"
         minSdk = 26
@@ -19,6 +28,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            signingConfig = signingConfigs.getByName("release")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
@@ -27,7 +37,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { viewBinding = true }
+    buildFeatures { viewBinding = true; aidl = true }
 }
 
 dependencies {

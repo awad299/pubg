@@ -77,7 +77,7 @@ private class OverlayView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val W = width.toFloat(); val H = height.toFloat()
-        val targets = Shared.targets
+        val targets = Shared.targets.value
         for (t in targets) {
             val bx = (t.cx - t.w / 2) * W
             val by = (t.cy - t.h / 2) * H
