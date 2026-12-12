@@ -47,7 +47,10 @@ class CalibrationActivity : Activity() {
         Thread {
             var tries = 0
             while (frame == null && tries < 40) {
-                frame = AimAssistService.lastFrame?.copy(Bitmap.Config.ARGB_8888, false)
+                synchronized(com.zoronext.noroot.assist.AimAssistService.lock) {
+                    frame = com.zoronext.noroot.assist.AimAssistService.lastFrame
+                        ?.copy(Bitmap.Config.ARGB_8888, false)
+                }
                 if (frame == null) Thread.sleep(150)
                 tries++
             }

@@ -52,6 +52,20 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
         status = findViewById(R.id.status)
 
+        // عرض آخر انهيار مسجل (إن وجد) — يكشف السبب الحقيقي
+        (instance_lastCrash())?.let { trace ->
+            AlertDialog.Builder(this)
+                .setTitle("🐞 تم تسجيل عطل سابق — السبب الحقيقي")
+                .setMessage(trace)
+                .setPositiveButton("نسخ") { _, _ ->
+                    val cb = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cb.setPrimaryClip(android.content.ClipData.newPlainText("crash", trace))
+                    toast("تم النسخ")
+                }
+                .setNeutralButton("حذف السجل") { _, _ -> com.zoronext.noroot.App.instance.clearCrash() }
+                .show()
+        }
+
         findViewById<Button>(R.id.btn_overlay_perm).setOnClickListener {
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
         }
@@ -111,6 +125,8 @@ class MainActivity : AppCompatActivity() {
         showDisclaimerOnce()
         refreshStatus()
     }
+
+    private fun instance_lastCrash(): String? = com.zoronext.noroot.App.instance.lastCrash()
 
     private fun ensureNotificationPerm() {
         if (android.os.Build.VERSION.SDK_INT >= 33 &&

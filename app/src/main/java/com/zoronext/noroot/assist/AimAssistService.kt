@@ -20,6 +20,7 @@ class AimAssistService : AccessibilityService() {
     companion object {
         /** آخر لقطة نظيفة للمعايرة */
         @Volatile var lastFrame: android.graphics.Bitmap? = null
+        val lock = Any()
     }
 
     private var running = false
@@ -69,11 +70,13 @@ class AimAssistService : AccessibilityService() {
                                 result.hardwareBuffer.close()
                                 hw?.recycle()
                                 if (soft != null) {
-                                    // نسخة لشاشة المعايرة
+                                    // نسخة متزامنة آمنة لشاشة المعايرة (منع bitmap recycled crash)
                                     try {
                                         val keep = soft.copy(Bitmap.Config.ARGB_8888, false)
-                                        lastFrame?.recycle()
-                                        lastFrame = keep
+                                        synchronized(Companion.lock) {
+                                            lastFrame?.recycle()
+                                            lastFrame = keep
+                                        }
                                     } catch (_: Throwable) {}
                                     val t = com.zoronext.noroot.esp.EspEngine.analyze(soft)
                                     Shared.publish(t)

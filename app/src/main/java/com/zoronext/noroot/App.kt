@@ -85,6 +85,28 @@ class App : Application() {
         super.onCreate()
         instance = this
         Shared.loadProfile(this)
+        setupCrashGuard()
     }
+
+    /** مسجّل الأعطال: يلتقط سبب أي انهيار ويحفظه لعرضه في التطبيق */
+    private fun setupCrashGuard() {
+        val def = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            try {
+                java.io.File(filesDir, "crash.txt").writeText(
+                    "時間:${System.currentTimeMillis()}\n${android.util.Log.getStackTraceString(e)}"
+                )
+            } catch (_: Throwable) {}
+            def?.uncaughtException(t, e)
+        }
+    }
+
+    fun lastCrash(): String? = try {
+        val f = java.io.File(filesDir, "crash.txt")
+        if (f.exists() && f.length() > 0) f.readText().take(1800) else null
+    } catch (_: Throwable) { null }
+
+    fun clearCrash() { try { java.io.File(filesDir, "crash.txt").delete() } catch (_: Throwable) {} }
+
     companion object { lateinit var instance: App }
 }

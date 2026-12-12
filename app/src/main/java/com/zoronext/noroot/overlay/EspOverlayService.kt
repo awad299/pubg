@@ -119,6 +119,13 @@ private class OverlayView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        try {
+            drawAll(canvas)
+        } catch (_: Throwable) { /* لا نسمح بانهيار الرسم */ }
+    }
+
+    private fun drawAll(canvas: Canvas) {
+        super.onDraw(canvas)
         val W = width.toFloat(); val H = height.toFloat()
         val targets = Shared.targets.value
         for (t in targets) {
