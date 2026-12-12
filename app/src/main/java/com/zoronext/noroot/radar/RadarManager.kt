@@ -2,6 +2,7 @@ package com.zoronext.noroot.radar
 
 import com.zoronext.noroot.App
 import android.content.Context
+import com.zoronext.noroot.perf.ShizukuHelper
 
 /**
  * مدير اتصال الرادار النشط — يربط native scanner بالرسم المباشر.
@@ -52,12 +53,27 @@ object RadarManager {
     }
 
     fun attachPubg(): Boolean {
+        // ═══ المسار 1: Shizuku pidof (الأدق والأوثق — shell UID يرى الكل) ═══
+        try {
+            if (ShizukuHelper.granted()) {
+                val pkgs = listOf("com.tencent.ig", "com.pubg.krmobile",
+                                  "com.pubg.imobile", "com.vng.pubgmobile")
+                for (pkg in pkgs) {
+                    val out = kotlinx.coroutines.runBlocking {
+                        ShizukuHelper.exec(App.instance, "pidof $pkg")
+                    }
+                    val pid = out.trim().split(Regex("\\s+")).firstOrNull()?.toIntOrNull()
+                    if (pid != null && pid > 0) { attachedPid = pid; return true }
+                }
+            }
+        } catch (_: Throwable) {}
+
+        // ═══ المسار 2: ActivityManager (yshatghal Android ≤10) ═══
         val pids = findPidsMatching(App.instance, "com.tencent.ig")
             .ifEmpty { findPidsMatching(App.instance, "com.pubg") }
-            .ifEmpty { findPidsMatching(App.instance, "com.vng.pubgmobile") }
-        if (pids.isEmpty()) return false
-        attachedPid = pids.first()
-        return true
+        if (pids.isNotEmpty()) { attachedPid = pids.first(); return true }
+
+        return false
     }
 
     /** التنفيذ الأول: يقرأ العناوين الأساسية عند إمكانية الوصول */

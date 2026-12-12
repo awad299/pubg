@@ -128,30 +128,41 @@ class MainActivity : AppCompatActivity() {
         // ═══ زر اختبار المحرك Native ═══
         findViewById<Button>(R.id.btn_native_radar).setOnClickListener {
             scope.launch(Dispatchers.IO) {
+                val acc = isAccOn()
+                val shiz = ShizukuHelper.available()
+                val shizGrants = ShizukuHelper.granted()
+
+                val sb = StringBuilder()
+                sb.append("📋 فحص المتطلبات:\n")
+                sb.append("  • خدمة الوصول: ${if (acc) "مفعّلة ✅" else "مغلقة ❌ ← شغّل مفتاح الخدمة من زر رقم 4"}\n")
+                sb.append("  • Shizuku: ${if (!shiz) "غير مثبت (اختياري حالياً)" else if (shizGrants) "ممنوح ✅" else "مثبت لكن بدون إذن"}\n\n")
+
                 val attached = RadarManager.attachPubg()
                 val pid = RadarManager.attachedPid
-                val sb = StringBuilder()
                 sb.append("🎮 عملية اللعبة: ")
-                if (attached) sb.append("PID=").append(pid).append(" ✅")
-                else sb.append("غير مشغلة ❌")
+                sb.append(if (attached) "PID=$pid ✅" else "غير مشغلة/غير مكتشفة ❌")
                 sb.append("\n\n")
+
                 if (attached) {
                     val result = RadarManager.bootstrapScan(null)
-                    sb.append("📚 نتائج المسح:\n")
+                    sb.append("📚 نتائج قراءة الذاكرة:\n")
                     if (result.isEmpty()) {
-                        sb.append("  — لا نتائج (sandbox restriction)\n")
-                        sb.append("  التشخيص: جهازك يعمل بمستوى app-UID العادي،\n")
-                        sb.append("  للقراءة من عملية أخرى نحتاج Shizuku shell-UID.\n")
-                        sb.append("  اضغط زر Shizuku بالأسفل ثم أعد المحاولة.")
+                        sb.append("  — محجوب (یحتاج Shizuku shell-UID)\n")
+                        sb.append("  ← فعّل Shizuku من الزر بالأسفل ثم أعد الضغط")
                     } else {
                         for ((k, v) in result.entries.take(6)) {
                             sb.append("  ").append(k).append(" → 0x")
                                .append(java.lang.Long.toHexString(v)).append("\n")
                         }
-                        sb.append("\n✅ المحرك يعمل!")
+                        sb.append("\n✅ قراءة حية من ذاكرة ببجي — نجح كامل!")
                     }
+                } else if (!shizGrants) {
+                    sb.append("💡 الحل المضمون: تفعيل Shizuku (3 دقائق مرة واحدة)\n")
+                    sb.append("  1) اضغط زر Shizuku ← ثبّت التطبيق\n")
+                    sb.append("  2) افتحه ← إقران لاسلكي (اتبع معالج الإعداد)\n")
+                    sb.append("  3) اضغط تشغيل ← ارجع هنا ← أعطِ الإذن ← أعد الزر")
                 } else {
-                    sb.append("افتح ببجي أولًا ثم اضغط الزر مرة ثانية.")
+                    sb.append("افتح ببجي وأبقه في المقدمة ثم أعد الضغط.")
                 }
                 withContextMain(sb.toString())
             }
