@@ -34,6 +34,10 @@ object Shared {
     var maxYTargets = 6      // اقصى عدد اهداف
     var sensHigh    = false  // حساسية عالية: التقاط أهداف أصغر/أبعد
 
+    /* حالة اللعبة الأمامية (يراقبها AimAssistService) */
+    var gameVisible = false
+    var lastGameSeenMs = 0L
+
     /* وضع الالتقاط عبر خدمة الوصول — تلقائي افتراضيًا (بلا تسجيل شاشة) */
     var accCaptureActive = true
 

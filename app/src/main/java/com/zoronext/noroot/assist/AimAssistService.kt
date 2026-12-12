@@ -29,11 +29,24 @@ class AimAssistService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
-        // القدرة canTakeScreenshot معرفة في XML وترتبط تلقائيًا عند الاتصال
         Thread(AssistLoop()).apply { name = "aim"; priority = Thread.NORM_PRIORITY + 2; start() }
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        // تتبّع اللعبة الأمامية: نهجم باللمس داخل ببجي فقط (لا نضغط تطبيقات أبدًا!)
+        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            val pkg = event.packageName?.toString() ?: return
+            val isGame = pkg.contains("pubg", true) ||
+                    pkg.contains("tencent", true) ||
+                    pkg.contains("proxima", true)   // محرك ببجي
+            Shared.gameVisible = isGame
+            if (isGame) Shared.lastGameSeenMs = System.currentTimeMillis()
+            else {
+                // خارج اللعبة: صفّر الأهداف حتى لا يرسم على سطح المكتب
+                Shared.publish(emptyList())
+            }
+        }
+    }
 
     override fun onInterrupt() {}
 
@@ -42,8 +55,8 @@ class AimAssistService : AccessibilityService() {
             running = true
             while (running) {
                 try {
-                    if (Shared.accCaptureActive) shoot()      // رادار بلا تسجيل شاشة
-                    if (Shared.aimEnabled) step()
+                    if (Shared.gameVisible && Shared.accCaptureActive) shoot()      // رادار داخل اللعبة فقط
+                    if (Shared.aimEnabled && Shared.gameVisible) step()
                     SystemClock.sleep(14L)
                 } catch (_: Throwable) { }
             }
@@ -92,6 +105,10 @@ class AimAssistService : AccessibilityService() {
         }
 
         private fun step() {
+            // أمان مزدوج: لا لمسات إلا إذا كنا داخل ببجي فعلًا (خلال 4 ثوانٍ من آخر ظهور)
+            val seen = System.currentTimeMillis() - Shared.lastGameSeenMs
+            if (!Shared.gameVisible || seen > 4000) return
+
             val targets = Shared.targets.value
             if (targets.isEmpty()) return
 

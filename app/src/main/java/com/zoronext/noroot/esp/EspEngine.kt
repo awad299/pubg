@@ -58,13 +58,16 @@ object EspEngine {
                 queue.clear(); queue.add(idx); visited[idx] = 1
                 var minX = smallW; var maxX = 0; var minY = smallH; var maxY = 0; var cnt = 0
                 var strong = 0
+                var skin = 0
                 while (!queue.isEmpty()) {
                     val p = queue.pollFirst()
                     val x = p % smallW; val y = p / smallW
                     if (x < minX) minX = x; if (x > maxX) maxX = x
                     if (y < minY) minY = y; if (y > maxY) maxY = y
                     cnt++
-                    if (mask[p].toInt() and 3 != 0) strong++   // بشرة أو لون معاير
+                    val fl = mask[p].toInt()
+                    if (fl and 3 != 0) strong++   // بشرة أو لون معاير
+                    if (fl and 2 != 0) skin++     // بشرة تحديدًا
                     if (x > 0) tryVisit(p - 1, mask, visited, queue)
                     if (x < smallW - 1) tryVisit(p + 1, mask, visited, queue)
                     if (y > 0) tryVisit(p - smallW, mask, visited, queue)
@@ -74,7 +77,7 @@ object EspEngine {
                 val h = (maxY - minY + 1).toFloat() / smallH
                 val cx = (minX + maxX) / 2f / smallW
                 val cy = (minY + maxY) / 2f / smallH
-                if (shapeOk(cnt, strong, w, h, cx, cy) && contrastOk(px, minX, minY, maxX, maxY)) {
+                if (shapeOk(cnt, strong, skin, w, h, cx, cy) && contrastOk(px, minX, minY, maxX, maxY)) {
                     val sc = min(1f, (strong / (w * smallW * h * smallH)).coerceIn(0f, 1f))
                     raw.add(floatArrayOf(cx, cy, w, h, sc))
                 }
@@ -216,7 +219,7 @@ object EspEngine {
         return (abs(mi - mb) > 22f) || (di > 26f && db < 90f)
     }
 
-    private fun shapeOk(countPx: Int, strong: Int, w: Float, h: Float, cx: Float, cy: Float): Boolean {
+    private fun shapeOk(countPx: Int, strong: Int, skin: Int, w: Float, h: Float, cx: Float, cy: Float): Boolean {
         val rel = 0.00010f * smallW * smallH
         val minPx = (if (Shared.sensHigh) rel * 0.5f else rel).toInt().coerceAtLeast(5)
         if (countPx < minPx) return false
@@ -230,13 +233,23 @@ object EspEngine {
         val loAr = if (Shared.sensHigh) 0.10f else 0.18f
         if (ar !in loAr..4.5f) return false
 
-        // ═══ فلتر HUD: استبعاد مناطق أيقونات الواجهة الثابتة ═══
-        // أعلى يسار/يمين (خريطة، أصابع، نبض) وأسفل يمين/يسار (أزرار، ذخيرة)
-        val inTopHud  = cy < 0.13f && (cx < 0.28f || cx > 0.72f)
-        val inRightHud= cx > 0.82f && cy < 0.45f          // عمود أيقونات يمين
-        val inBotHud  = cy > 0.78f                        // شريط الأزرار السفلي
-        val miniMapOk = !(cx > 0.74f && cy < 0.20f)       // الخريطة المصغرة أعلى يمين
-        if (inTopHud || inRightHud || inBotHud || !miniMapOk) return false
+        // ═══ 1) فلتر «هذه أنا»: شخصيتك كبيرة دائمًا أسفل المنتصف ═══
+        // (أي جسم كبير بارتفاع >30% أسفل الشاشة = ذراعك/جسدك)
+        if (h > 0.30f && cy > 0.58f) return false
+        if (h > 0.22f && cy > 0.70f) return false
+
+        // ═══ 2) فلتر HUD الموسّع (من فيديوك) ═══
+        if (cy < 0.10f) return false                              // بوصلة/أرقام عليا
+        if (cy < 0.15f && (cx < 0.30f || cx > 0.70f)) return false // زوايا عليا
+        if (cx > 0.85f && cy < 0.80f) return false                // العمود الأيمن كاملًا
+        if (cx < 0.13f && cy > 0.38f) return false                // أيقونات السلاح اليسرى
+        if (cy > 0.80f) return false                              // الشريط السفلي كاملًا
+        if (cx > 0.70f && cy < 0.22f) return false                // الخريطة المصغرة
+
+        // ═══ 3) اشتراط بشري: يجب وجود بشرية أو معايرة بنسبة معقولة ═══
+        // يقتل الألواح/الحاويات/المباني (ليست فيها بشرة)
+        val skinRatio = skin.toFloat() / countPx
+        if (skinRatio < 0.05f && skin < 8) return false
 
         return true
     }
