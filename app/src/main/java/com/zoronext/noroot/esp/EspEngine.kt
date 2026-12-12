@@ -11,10 +11,12 @@ import kotlin.math.min
 /**
  * محرك الرؤية "Vision ESP":
  * 1) تصغير الإطار
- * 2) تصنيف بكسلات ضمن نطاق HSV مُعاير
- * 3) تجميع Blobs بواسطة Union-Find/تجميع مجاور
+ * 2) تصنيف بكسلات: نطاق HSV مُعاير + كاشف بشرة مدمج (Kovac Rule)
+ * 3) تجميع Blobs
  * 4) فلترة حسب الشكل والحجم
- * 5) تتبّع بالتنعيم EMA لإزالة الرجفة
+ * 5) تتبّع بالتنعيم EMA
+ *
+ *Bitmask: 1=لون معاير, 2=بشرة, 3=كلاهما
  */
 object EspEngine {
 
@@ -78,33 +80,47 @@ object EspEngine {
     }
 
     private fun tryVisit(p: Int, mask: ByteArray, vis: ByteArray, q: ArrayDeque<Int>) {
-        if (vis[p].toInt() == 0 && mask[p].toInt() == 1) { vis[p] = 1; q.addLast(p) }
+        if (vis[p].toInt() == 0 && mask[p].toInt() != 0) { vis[p] = 1; q.addLast(p) }
     }
 
     private fun classify(px: IntArray, out: ByteArray) {
         val lo = min(Shared.hueLow, Shared.hueHigh); val hi = max(Shared.hueLow, Shared.hueHigh)
         val wrap = Shared.hueLow > Shared.hueHigh // مثل 350→20
+        val useSkin = Shared.skinDetect
         for (i in px.indices) {
             val c = px[i]
             val a = (c ushr 24) and 0xFF
             if (a < 200) continue
-            val r = ((c shr 16) and 0xFF) / 255f
-            val g = ((c shr 8) and 0xFF) / 255f
-            val b = (c and 0xFF) / 255f
+            val r8 = (c shr 16) and 0xFF
+            val g8 = (c shr 8) and 0xFF
+            val b8 = c and 0xFF
+            val r = r8 / 255f; val g = g8 / 255f; val b = b8 / 255f
             val mx = max(r, max(g, b)); val mn = min(r, min(g, b))
             val d = mx - mn
             val s = if (mx == 0f) 0f else d / mx
             val v = mx
-            if (s < Shared.satMin || v < Shared.valMin) continue
-            if (d <= 0f) continue
-            var h = when {
-                mx == r -> 60f * (((g - b) / d) % 6f)
-                mx == g -> 60f * (((b - r) / d) + 2f)
-                else    -> 60f * (((r - g) / d) + 4f)
+            var flag = 0
+
+            // 1) نطاق HSV المُعاير
+            if (s >= Shared.satMin && v >= Shared.valMin && d > 0f) {
+                var h = when {
+                    mx == r -> 60f * (((g - b) / d) % 6f)
+                    mx == g -> 60f * (((b - r) / d) + 2f)
+                    else    -> 60f * (((r - g) / d) + 4f)
+                }
+                if (h < 0) h += 360f
+                val ok = if (wrap) h >= lo || h <= hi else h in lo..hi
+                if (ok) flag = 1
             }
-            if (h < 0) h += 360f
-            val ok = if (wrap) h >= lo || h <= hi else h in lo..hi
-            if (ok) out[i] = 1
+
+            // 2) كاشف البشرة (رأس/أطراف أي شخصية) — Kovac Rule بالقيم المطلقة
+            if (useSkin && flag == 0 &&
+                r8 > 95 && g8 > 40 && b8 > 20 &&
+                r8 > g8 && r8 > b8 &&
+                (r8 - g8) >= 12 && (mx - mn) >= 12
+            ) flag = 2
+
+            out[i] = flag.toByte()
         }
     }
 

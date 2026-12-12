@@ -37,6 +37,24 @@ object Shared {
     /* وضع الالتقاط الجديد عبر خدمة الوصول (بلا تسجيل شاشة = بلا حظر سامسونج) */
     var accCaptureActive = false
 
+    /** كاشف البشرة المدمج (يلتقط أي شخصية مهما كان سكنها) */
+    var skinDetect = true
+
+    /** حفظ/استرجاع البروفايل المُعاير باللمس */
+    fun saveProfile(ctx: android.content.Context) {
+        ctx.getSharedPreferences("zoro", 0).edit()
+            .putFloat("hueLow", hueLow).putFloat("hueHigh", hueHigh)
+            .putFloat("satMin", satMin).putFloat("valMin", valMin)
+            .putBoolean("skin", skinDetect)
+            .apply()
+    }
+    fun loadProfile(ctx: android.content.Context) {
+        val p = ctx.getSharedPreferences("zoro", 0)
+        hueLow = p.getFloat("hueLow", hueLow); hueHigh = p.getFloat("hueHigh", hueHigh)
+        satMin = p.getFloat("satMin", satMin); valMin = p.getFloat("valMin", valMin)
+        skinDetect = p.getBoolean("skin", true)
+    }
+
     /** نطاقات HSV الخاصة بلون زي/شعار الخصم على جهازك (تُعاير من الإعدادات) */
     var hueLow  = 340f
     var hueHigh = 20f
@@ -52,6 +70,7 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        Shared.loadProfile(this)
     }
     companion object { lateinit var instance: App }
 }

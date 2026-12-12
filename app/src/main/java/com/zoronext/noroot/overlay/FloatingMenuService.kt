@@ -139,6 +139,15 @@ class FloatingMenuService : android.app.Service() {
         h.post(tick)
 
         title("🎨 بروفايلات الكشف الجاهزة")
+        btn("🖐️ معايرة باللمس (الأدق!)", {
+            val it2 = android.content.Intent(this, com.zoronext.noroot.esp.CalibrationActivity::class.java)
+            it2.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (!Shared.accCaptureActive) Shared.accCaptureActive = true
+            startActivity(it2)
+        })
+        sw("كاشف البشرة (للبوتات)", { Shared.skinDetect }, {
+            Shared.skinDetect = it; Shared.saveProfile(this)
+        })
         btn("🔴 علامة العدو (الحمراء)", {
             Shared.hueLow = 330f; Shared.hueHigh = 25f
             Shared.satMin = 0.22f; Shared.valMin = 0.30f

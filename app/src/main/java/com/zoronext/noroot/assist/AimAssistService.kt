@@ -2,6 +2,7 @@ package com.zoronext.noroot.assist
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.graphics.Bitmap
 import android.graphics.Path
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
@@ -15,6 +16,11 @@ import kotlin.math.abs
  * يشتغل فقط عندما يفعّله المستخدم من القائمة العائمة.
  */
 class AimAssistService : AccessibilityService() {
+
+    companion object {
+        /** آخر لقطة نظيفة للمعايرة */
+        @Volatile var lastFrame: android.graphics.Bitmap? = null
+    }
 
     private var running = false
     private var lastFire = 0L
@@ -63,6 +69,12 @@ class AimAssistService : AccessibilityService() {
                                 result.hardwareBuffer.close()
                                 hw?.recycle()
                                 if (soft != null) {
+                                    // نسخة لشاشة المعايرة
+                                    try {
+                                        val keep = soft.copy(Bitmap.Config.ARGB_8888, false)
+                                        lastFrame?.recycle()
+                                        lastFrame = keep
+                                    } catch (_: Throwable) {}
                                     val t = com.zoronext.noroot.esp.EspEngine.analyze(soft)
                                     Shared.publish(t)
                                     Shared.markFrame()

@@ -61,6 +61,11 @@
                 android:resource="@xml/aim_assist_config" />
         </service>
 
+        <activity
+            android:name=".esp.CalibrationActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
+
         <!-- Shizuku provider (اختياري للبوستر) -->
         <provider
             android:name="rikka.shizuku.ShizukuProvider"
