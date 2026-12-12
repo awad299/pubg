@@ -9,88 +9,137 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * محرك الرؤية "Vision ESP":
- * 1) تصغير الإطار
- * 2) تصنيف بكسلات: نطاق HSV مُعاير + كاشف بشرة مدمج (Kovac Rule)
- * 3) تجميع Blobs
- * 4) فلترة حسب الشكل والحجم
- * 5) تتبّع بالتنعيم EMA
+ * محرك الرادار الذاتي v2 (بدون أي ضغطة):
  *
- *Bitmask: 1=لون معاير, 2=بشرة, 3=كلاهما
+ * 1) نموذج خلفية متكيف: يتعلم ألوان المشهد (أرض/سماء/مبانٍ) باستمرار
+ *    كل بكسل "غريب عن الخلفية" = مقدَّمة (Foreground)
+ * 2) كاشف بشرة دائم (Kovac) مدمج مع المقدمة → أي شخصية بشرية بلا سكن محدد
+ * 3) تجميع Blobs + فحص التباين (الجسم له حدود واضحة مع الخلفية)
+ * 4) فلترة شكلية تناسب البعيد والقريب
+ * 5) تتبّع EMA
+ *
+ * Bitmask: 1=معايرة, 2=بشرة, 4=مقدَمة عن الخلفية
  */
 object EspEngine {
 
-    private const val ANALYSIS_W = 320
     private var smallW = 0; private var smallH = 0
     private var prevTargets: MutableList<Target> = mutableListOf()
 
-    /** نتيجة الصف الأخير فقط (حالة أعمى لأول لحظتين) */
+    /** نموذج الخلفية: شبكة خشنة 16x16 مناطق × RGB */
+    private const val BG_GRID = 16
+    private val bgR = FloatArray(BG_GRID * BG_GRID)
+    private val bgG = FloatArray(BG_GRID * BG_GRID)
+    private val bgB = FloatArray(BG_GRID * BG_GRID)
+    private val bgInit = BooleanArray(BG_GRID * BG_GRID)
+    private const val BG_ALPHA = 0.04f   // سرعة تعلم الخلفية
+
     fun analyze(frame: Bitmap, rotate: Boolean = false): List<Target> {
-        val scale = ANALYSIS_W.toFloat() / frame.width.coerceAtLeast(1)
-        smallW = ANALYSIS_W
+        val analysisW = Shared.analysisRes.coerceIn(240, 800)
+        val scale = analysisW.toFloat() / frame.width.coerceAtLeast(1)
+        smallW = analysisW
         smallH = (frame.height * scale).toInt().coerceIn(8, 1024)
 
-        // Bitmap مصغّر قابل لإعادة الاستخدام
         val small = Bitmap.createScaledBitmap(frame, smallW, smallH, true)
         val px = IntArray(smallW * smallH)
         small.getPixels(px, 0, smallW, 0, 0, smallW, smallH)
         small.recycle()
 
-        // 1) قناع اللون
+        if (Shared.autoMode) updateBackground(px)
+
         val mask = ByteArray(smallW * smallH)
         classify(px, mask)
 
-        // 2) Components (بسيط BFS)
         val visited = ByteArray(smallW * smallH)
         val raw = ArrayList<FloatArray>()
         val queue = ArrayDeque<Int>(512)
         var idx = 0
         while (idx < mask.size) {
-            if (mask[idx].toInt() == 1 && visited[idx].toInt() == 0) {
+            if (mask[idx].toInt() != 0 && visited[idx].toInt() == 0) {
                 queue.clear(); queue.add(idx); visited[idx] = 1
                 var minX = smallW; var maxX = 0; var minY = smallH; var maxY = 0; var cnt = 0
+                var strong = 0
                 while (!queue.isEmpty()) {
                     val p = queue.pollFirst()
                     val x = p % smallW; val y = p / smallW
                     if (x < minX) minX = x; if (x > maxX) maxX = x
                     if (y < minY) minY = y; if (y > maxY) maxY = y
                     cnt++
-                    // جيران 4
-                    if (x > 0)             tryVisit(p - 1,    mask, visited, queue)
-                    if (x < smallW - 1)    tryVisit(p + 1,    mask, visited, queue)
-                    if (y > 0)             tryVisit(p - smallW, mask, visited, queue)
-                    if (y < smallH - 1)    tryVisit(p + smallW, mask, visited, queue)
+                    if (mask[p].toInt() and 3 != 0) strong++   // بشرة أو لون معاير
+                    if (x > 0) tryVisit(p - 1, mask, visited, queue)
+                    if (x < smallW - 1) tryVisit(p + 1, mask, visited, queue)
+                    if (y > 0) tryVisit(p - smallW, mask, visited, queue)
+                    if (y < smallH - 1) tryVisit(p + smallW, mask, visited, queue)
                 }
                 val w = (maxX - minX + 1).toFloat() / smallW
                 val h = (maxY - minY + 1).toFloat() / smallH
-                if (isValid(cnt, w, h)) {
+                if (shapeOk(cnt, strong, w, h) && contrastOk(px, minX, minY, maxX, maxY)) {
                     val cx = (minX + maxX) / 2f / smallW
                     val cy = (minY + maxY) / 2f / smallH
-                    val sc = min(1f, (cnt / (w * smallW * h * smallH)).coerceIn(0f, 1f))
+                    val sc = min(1f, (strong / (w * smallW * h * smallH)).coerceIn(0f, 1f))
                     raw.add(floatArrayOf(cx, cy, w, h, sc))
                 }
             }
             idx++
         }
 
-        // 3) حد أقصى + تتبّع
         val picked = raw.sortedByDescending { it[4] }.take(Shared.maxYTargets).toMutableList()
-        val smoothed = track(picked)
-        return smoothed
+        return track(picked)
     }
 
     private fun tryVisit(p: Int, mask: ByteArray, vis: ByteArray, q: ArrayDeque<Int>) {
         if (vis[p].toInt() == 0 && mask[p].toInt() != 0) { vis[p] = 1; q.addLast(p) }
     }
 
+    /** تعلم الخلفية عبر شبكة مناطق — يستثني البكسلات ذات المقدمة القوية */
+    private fun updateBackground(px: IntArray) {
+        val gw = smallW / BG_GRID; val gh = smallH / BG_GRID
+        if (gw < 2 || gh < 2) return
+        for (gy in 0 until BG_GRID) {
+            for (gx in 0 until BG_GRID) {
+                val cell = gy * BG_GRID + gx
+                var sr = 0f; var sg = 0f; var sb = 0f; var n = 0
+                val x0 = gx * gw; val y0 = gy * gh
+                var i = y0 * smallW + x0
+                for (y in y0 until min(y0 + gh, smallH)) {
+                    var p = i
+                    for (x in x0 until min(x0 + gw, smallW)) {
+                        val c = px[p]; p++
+                        sr += ((c shr 16) and 0xFF); sg += ((c shr 8) and 0xFF); sb += (c and 0xFF); n++
+                    }
+                    i += smallW
+                }
+                if (n == 0) continue
+                sr /= n; sg /= n; sb /= n
+                if (!bgInit[cell]) {
+                    bgR[cell] = sr; bgG[cell] = sg; bgB[cell] = sb; bgInit[cell] = true
+                } else {
+                    bgR[cell] += (sr - bgR[cell]) * BG_ALPHA
+                    bgG[cell] += (sg - bgG[cell]) * BG_ALPHA
+                    bgB[cell] += (sb - bgB[cell]) * BG_ALPHA
+                }
+            }
+        }
+    }
+
+    /** كم البكسل غريب عن نموذج خلفيته (0..1) */
+    private fun bgDiff(x: Int, y: Int, r: Int, g: Int, b: Int): Float {
+        val gx = (x * BG_GRID / smallW).coerceIn(0, BG_GRID - 1)
+        val gy = (y * BG_GRID / smallH).coerceIn(0, BG_GRID - 1)
+        val cell = gy * BG_GRID + gx
+        if (!bgInit[cell]) return 0f
+        val dr = r - bgR[cell]; val dg = g - bgG[cell]; val db = b - bgB[cell]
+        val dist = kotlin.math.sqrt(dr * dr + dg * dg + db * db)
+        return (dist / 120f).coerceIn(0f, 1f)
+    }
+
     private fun classify(px: IntArray, out: ByteArray) {
         val lo = min(Shared.hueLow, Shared.hueHigh); val hi = max(Shared.hueLow, Shared.hueHigh)
-        val wrap = Shared.hueLow > Shared.hueHigh // مثل 350→20
-        val useSkin = Shared.skinDetect
+        val wrap = Shared.hueLow > Shared.hueHigh
+        val skin = Shared.skinDetect
+        val auto = Shared.autoMode
         for (i in px.indices) {
             val c = px[i]
-            val a = (c ushr 24) and 0xFF
-            if (a < 200) continue
+            if ((c ushr 24) and 0xFF < 200) continue
             val r8 = (c shr 16) and 0xFF
             val g8 = (c shr 8) and 0xFF
             val b8 = c and 0xFF
@@ -99,43 +148,78 @@ object EspEngine {
             val d = mx - mn
             val s = if (mx == 0f) 0f else d / mx
             val v = mx
+            val x = i % smallW; val y = i / smallW
             var flag = 0
 
-            // 1) نطاق HSV المُعاير
+            // نطاق المعايرة (إن وُجد)
             if (s >= Shared.satMin && v >= Shared.valMin && d > 0f) {
                 var h = when {
                     mx == r -> 60f * (((g - b) / d) % 6f)
                     mx == g -> 60f * (((b - r) / d) + 2f)
-                    else    -> 60f * (((r - g) / d) + 4f)
+                    else -> 60f * (((r - g) / d) + 4f)
                 }
                 if (h < 0) h += 360f
                 val ok = if (wrap) h >= lo || h <= hi else h in lo..hi
                 if (ok) flag = 1
             }
 
-            // 2) كاشف البشرة (رأس/أطراف أي شخصية) — Kovac Rule بالقيم المطلقة
-            if (useSkin && flag == 0 &&
+            // بشرة Kovac
+            if (skin && flag == 0 &&
                 r8 > 95 && g8 > 40 && b8 > 20 &&
                 r8 > g8 && r8 > b8 &&
                 (r8 - g8) >= 12 && (mx - mn) >= 12
             ) flag = 2
 
+            // تلقائي: بكسل غريب عن الخلفية بشدة + تشبّع/تباين معقول
+            if (auto && flag == 0 && bgDiff(x, y, r8, g8, b8) > 0.45f && s > 0.10f && v > 0.18f) flag = 4
+
             out[i] = flag.toByte()
         }
     }
 
-    private fun isValid(countPx: Int, w: Float, h: Float): Boolean {
-        val minPx = if (Shared.sensHigh) 8 else 14
-        val minW  = if (Shared.sensHigh) 0.006f else 0.012f
-        if (countPx < minPx) return false                 // نقاط ضوضاء
-        if (w < minW || h < 0.018f) return false          // صغيرة
-        if (w > 0.45f || h > 0.9f) return false           // كبيرة = خلفية ملونة
-        val ar = w / max(h, 0.001f)
-        val loAr = if (Shared.sensHigh) 0.15f else 0.25f
-        return ar in loAr..4.0f                           // جسم قائم تقريبًا
+    /** فحص التباين: الجسم له فرق واضح عن محيطه — يقتل الظلال والبقع */
+    private fun contrastOk(px: IntArray, x0: Int, y0: Int, x1: Int, y1: Int): Boolean {
+        var inSum = 0f; var inSq = 0f; var inN = 0
+        var boSum = 0f; var boSq = 0f; var boN = 0
+        val m = 3
+        val ax = max(0, x0 - m); val ay = max(0, y0 - m)
+        val bx = min(smallW - 1, x1 + m); val by = min(smallH - 1, y1 + m)
+        var iy = ay
+        while (iy <= by) {
+            var ix = ax
+            while (ix <= bx) {
+                val c = px[iy * smallW + ix]
+                val lum = 0.299f * ((c shr 16) and 0xFF) + 0.587f * ((c shr 8) and 0xFF) + 0.114f * (c and 0xFF)
+                if (ix in x0..x1 && iy in y0..y1) { inSum += lum; inSq += lum * lum; inN++ }
+                else { boSum += lum; boSq += lum * lum; boN++ }
+                ix++
+            }
+            iy++
+        }
+        if (inN < 6 || boN < 6) return true
+        val mi = inSum / inN; val mb = boSum / boN
+        val di = kotlin.math.sqrt(max(0f, inSq / inN - mi * mi))
+        val db = kotlin.math.sqrt(max(0f, boSq / boN - mb * mb))
+        // داخل مختلف عن محيط (فرق متوسط) أو داخل معقّد (تفاصيل جسم)
+        return (abs(mi - mb) > 22f) || (di > 26f && db < 90f)
     }
 
-    /** تنعيم + مطابقة أقرب هدف من الإطار السابق */
+    private fun shapeOk(countPx: Int, strong: Int, w: Float, h: Float): Boolean {
+        val rel = 0.00010f * smallW * smallH
+        val minPx = (if (Shared.sensHigh) rel * 0.5f else rel).toInt().coerceAtLeast(5)
+        if (countPx < minPx) return false
+        if (strong == 0) return false
+        val needStrong = if (Shared.sensHigh) 2 else 4
+        if (strong < needStrong && countPx < minPx * 3) return false
+        val minW = if (Shared.sensHigh) 0.003f else 0.006f
+        if (w < minW || h < 0.008f) return false
+        if (w > 0.45f || h > 0.9f) return false
+        val ar = w / max(h, 0.001f)
+        val loAr = if (Shared.sensHigh) 0.10f else 0.18f
+        return ar in loAr..4.5f
+    }
+
+    /** تنعيم + مطابقة أقرب هدف سابق */
     private fun track(newOnes: List<FloatArray>): List<Target> {
         val alpha = 0.35f
         val used = BooleanArray(prevTargets.size)

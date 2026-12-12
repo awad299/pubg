@@ -148,6 +148,15 @@ class MainActivity : AppCompatActivity() {
 
     private fun toast(m: String) = Toast.makeText(this, m, Toast.LENGTH_SHORT).show()
 
-    override fun onResume() { super.onResume(); refreshStatus() }
+    override fun onResume() {
+        super.onResume()
+        refreshStatus()
+        // تشغيل ذاتي: إذا التصاريح ممنوحة من جلسة سابقة، شغّل كل شيء بلا ضغطة
+        if (Settings.canDrawOverlays(this) && isAccOn()) {
+            FloatingMenuService.start(this)
+            EspOverlayService.start(this)
+            Shared.accCaptureActive = true
+        }
+    }
     override fun onDestroy() { scope.cancel(); super.onDestroy() }
 }

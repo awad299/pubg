@@ -73,6 +73,49 @@ private class OverlayView(context: Context) : View(context) {
         color = Color.WHITE; textSize = 34f; textAlign = Paint.Align.LEFT
     }
     private val fill = Paint().apply { color = Color.argb(26, 0x39, 0xFF, 0x8A) }
+    private val bonePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        strokeWidth = 4f; color = Color.rgb(0xFF, 0xFF, 0xFF); style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val headPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeWidth = 4f; color = Color.rgb(0xFF, 0xE2, 0x59)
+    }
+
+    /** هيكل عظمي تناسبي داخل صندوق الهدف (نموذج بشري قياسي) */
+    private fun drawSkeleton(c: Canvas, x: Float, y: Float, w: Float, h: Float) {
+        val cx = x + w / 2f
+        // نقاط مفاصل بنسب تشريحية
+        val headCy = y + h * 0.10f
+        val headR  = h * 0.075f
+        val neckY  = y + h * 0.19f
+        val chestY = y + h * 0.32f
+        val pelvisY= y + h * 0.52f
+        val shoulderDX = w * 0.30f
+        val elbowDY = h * 0.14f
+        val handDY  = h * 0.13f
+        val kneeDX  = w * 0.16f
+        val kneeY   = y + h * 0.72f
+        val footY   = y + h * 0.94f
+
+        // الرأس
+        c.drawCircle(cx, headCy, headR, headPaint)
+        // العمود الفقري
+        c.drawLine(cx, neckY, cx, pelvisY, bonePaint)
+        // الأكتاف
+        c.drawLine(cx - shoulderDX, chestY, cx + shoulderDX, chestY, bonePaint)
+        // الذراعان
+        c.drawLine(cx - shoulderDX, chestY, cx - shoulderDX * 1.25f, chestY + elbowDY, bonePaint)
+        c.drawLine(cx + shoulderDX, chestY, cx + shoulderDX * 1.25f, chestY + elbowDY, bonePaint)
+        c.drawLine(cx - shoulderDX * 1.25f, chestY + elbowDY, cx - shoulderDX * 1.15f, chestY + elbowDY + handDY, bonePaint)
+        c.drawLine(cx + shoulderDX * 1.25f, chestY + elbowDY, cx + shoulderDX * 1.15f, chestY + elbowDY + handDY, bonePaint)
+        // الحوض
+        c.drawLine(cx - kneeDX, pelvisY, cx + kneeDX, pelvisY, bonePaint)
+        // الساقان
+        c.drawLine(cx - kneeDX, pelvisY, cx - kneeDX * 1.1f, kneeY, bonePaint)
+        c.drawLine(cx + kneeDX, pelvisY, cx + kneeDX * 1.1f, kneeY, bonePaint)
+        c.drawLine(cx - kneeDX * 1.1f, kneeY, cx - kneeDX, footY, bonePaint)
+        c.drawLine(cx + kneeDX * 1.1f, kneeY, cx + kneeDX, footY, bonePaint)
+    }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -86,6 +129,7 @@ private class OverlayView(context: Context) : View(context) {
                 canvas.drawRect(bx, by, bx + bw, by + bh, fill)
                 canvas.drawRect(bx, by, bx + bw, by + bh, boxPaint)
             }
+            if (Shared.skeleton) drawSkeleton(canvas, bx, by, bw, bh)
             if (Shared.espLines) {
                 canvas.drawLine(W / 2, H / 2, t.cx * W, t.cy * H, linePaint)
             }

@@ -138,6 +138,25 @@ class FloatingMenuService : android.app.Service() {
         }
         h.post(tick)
 
+        title("⚡ النظام التلقائي v2")
+        sw("رادار ذاتي (بلا معايرة)", { Shared.autoMode }, { Shared.autoMode = it })
+        sw("الهيكل العظمي 🦴", { Shared.skeleton }, { Shared.skeleton = it })
+        sw("📷 الالتقاط التلقائي", { Shared.accCaptureActive }, { Shared.accCaptureActive = it })
+
+        title("🔍 مدى الكشف")
+        btn("دقة العدو: ${Shared.analysisRes}px (اضغط للتبديل)", {
+            Shared.analysisRes = when (Shared.analysisRes) {
+                320 -> 480
+                480 -> 640
+                else -> 320
+            }
+            android.widget.Toast.makeText(this,
+                if (Shared.analysisRes == 640) "دقة بعيد ✅ تكشف حتى ٤٠٠م (مصاصة أكبر)" 
+                else if (Shared.analysisRes == 480) "دقة متوازنة"
+                else "دقة سريعة (قريب فقط)",
+                android.widget.Toast.LENGTH_SHORT).show()
+        })
+
         title("🎨 بروفايلات الكشف الجاهزة")
         btn("🖐️ معايرة باللمس (الأدق!)", {
             val it2 = android.content.Intent(this, com.zoronext.noroot.esp.CalibrationActivity::class.java)

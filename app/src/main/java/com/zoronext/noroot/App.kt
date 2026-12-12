@@ -34,8 +34,14 @@ object Shared {
     var maxYTargets = 6      // اقصى عدد اهداف
     var sensHigh    = false  // حساسية عالية: التقاط أهداف أصغر/أبعد
 
-    /* وضع الالتقاط الجديد عبر خدمة الوصول (بلا تسجيل شاشة = بلا حظر سامسونج) */
-    var accCaptureActive = false
+    /* وضع الالتقاط عبر خدمة الوصول — تلقائي افتراضيًا (بلا تسجيل شاشة) */
+    var accCaptureActive = true
+
+    /** الرادار الذاتي: يتعلم الخلفية ويكشف أي شخصية بلا معايرة */
+    var autoMode = true
+
+    /** رسم الهيكل العظمي داخل الصندوق */
+    var skeleton = true
 
     /** كاشف البشرة المدمج (يلتقط أي شخصية مهما كان سكنها) */
     var skinDetect = true
@@ -61,6 +67,8 @@ object Shared {
     var satMin  = 0.35f
     var valMin  = 0.45f
 
+    /** دقة تحليل الشاشة (عمود) — 320 سريع / 480 متوازن / 640 لبعيد */
+    var analysisRes = 480
     val _dirty = MutableStateFlow(System.currentTimeMillis())
     val frameClock: StateFlow<Long> = _dirty
     fun markFrame() { _dirty.value = System.currentTimeMillis() }
