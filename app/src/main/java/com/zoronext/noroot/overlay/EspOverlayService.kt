@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.provider.Settings
+import android.view.Choreographer
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -16,12 +17,14 @@ import com.zoronext.noroot.Shared
 import kotlinx.coroutines.*
 import kotlin.math.roundToInt
 
-/** طبقة الرسم فوق اللعبة — عرض/خطوط/معلومات، ولا تلمس اللمس أصلاً */
+/** طبقة الرسم فوق اللعبة — 60fps متصلة بمجهود شبه صفري (Interpolated) */
 class EspOverlayService : android.app.Service() {
 
     private var wm: WindowManager? = null
     private var view: OverlayView? = null
     private var scope: CoroutineScope? = null
+    private var churn: Choreographer? = null
+    private var churnCb: Choreographer.FrameCallback? = null
 
     override fun onBind(intent: Intent?) = null
 
@@ -42,15 +45,20 @@ class EspOverlayService : android.app.Service() {
         )
         lp.gravity = Gravity.TOP or Gravity.START
         try { wm!!.addView(view!!, lp) } catch (_: Throwable) { stopSelf(); return }
-        scope = CoroutineScope(Dispatchers.Main + SupervisorJob()).also { sc ->
-            sc.launch {
-                Shared.frameClock.collect { view!!.invalidate() }
-            }
+
+        // ⚡ محرك الرسم: إطار كل ~16ms مستقل عن التحليل — يرسم موقعًا متنبَّأً به
+        churn = Choreographer.getInstance()
+        churnCb = Choreographer.FrameCallback { ts ->
+            view?.interpolate(ts)
+            view?.invalidate()
+            churn?.postFrameCallback(churnCb!!)
         }
+        churn?.postFrameCallback(churnCb!!)
     }
 
     override fun onDestroy() {
-        scope?.cancel(); scope = null
+        try { churn?.removeFrameCallback(churnCb!!) } catch (_: Throwable) {}
+        churn = null; churnCb = null
         try { wm?.removeViewImmediate(view) } catch (_: Throwable) {}
         view = null
         super.onDestroy()
@@ -63,6 +71,55 @@ class EspOverlayService : android.app.Service() {
 }
 
 private class OverlayView(context: Context) : View(context) {
+    /** نسخة عرض مترمّرة: موضّع مرسوم فعليًا (Interpolated) */
+    data class Pose(var cx: Float, var cy: Float, var w: Float, var h: Float,
+                    var score: Float, val id: Int,
+                    var lastTs: Long = 0L, var vx: Float = 0f, var vy: Float = 0f)
+    private val poses = LinkedHashMap<Int, Pose>()   // id -> pose
+    private var lastSync = 0L
+
+    /** تُستدعى كل إطار رسم (60fps) — تبثّ الحركة بسلاسة بين تحديثات التحليل البطيئة */
+    fun interpolate(nowTs: Long) {
+        // مزامنة الأهداف من المتتبّع عند نشرها فقط
+        val t = Shared.targets.value
+        if (t.isNotEmpty() || nowTs - lastSync > 400) {
+            lastSync = nowTs
+            val seen = HashSet<Int>()
+            for (tg in t) {
+                seen.add(tg.id)
+                val p = poses[tg.id]
+                if (p == null) {
+                    poses[tg.id] = Pose(tg.cx, tg.cy, tg.w, tg.h, tg.score, tg.id, nowTs)
+                } else {
+                    // سرعة الإطار الحقيقي (من tracker عبر فرق المواضع)
+                    if (p.lastTs != 0L && nowTs > p.lastTs) {
+                        val dt = (nowTs - p.lastTs) / 1000f
+                        val nvx = (tg.cx - p.cx) / dt
+                        val nvy = (tg.cy - p.cy) / dt
+                        p.vx = 0.65f*p.vx + 0.35f*nvx
+                        p.vy = 0.65f*p.vy + 0.35f*nvy
+                    }
+                    p.cx = tg.cx; p.cy = tg.cy; p.w = tg.w; p.h = tg.h; p.score = tg.score
+                    p.lastTs = nowTs
+                }
+            }
+            // نظف المفقودين
+            poses.keys.removeAll { it !in seen }
+        }
+        // اطرح الحركة عبر الزمن المتبقي (Interpolation نحو الأمام)
+        val dt = 0.016f
+        for (p in poses.values) {
+            val elapsed = ((nowTs - p.lastTs) / 1000f).coerceAtMost(0.4f)
+            if (elapsed > 0.05f && (p.vx != 0f || p.vy != 0f)) {
+                // حركة مقيدة: لا نبتعد كثيرًا عن آخر موقع مقاس (منع الانجراف)
+                val step = (elapsed - 0f) * 0.55f
+                p.cx += (p.vx * step).coerceIn(-0.02f, 0.02f)
+                p.cy += (p.vy * step).coerceIn(-0.02f, 0.02f)
+                p.lastTs = nowTs - (0 - 0)
+            }
+        }
+    }
+
     private val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeWidth = 3f; color = Color.rgb(0x39, 0xFF, 0x8A)
     }
@@ -70,7 +127,7 @@ private class OverlayView(context: Context) : View(context) {
         strokeWidth = 2f; color = Color.argb(200, 0xFF, 0xE2, 0x59)
     }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE; textSize = 34f; textAlign = Paint.Align.LEFT
+        color = Color.WHITE; textSize = 30f; textAlign = Paint.Align.LEFT
     }
     private val fill = Paint().apply { color = Color.argb(26, 0x39, 0xFF, 0x8A) }
     private val bonePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -121,10 +178,8 @@ private class OverlayView(context: Context) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
         try {
             drawAll(canvas)
-            // نقاط Debug: كل ما يراه المحرك خامًا (دوائر صفراء صغيرة)
             if (Shared.debugMode) {
                 val W = width.toFloat(); val H = height.toFloat()
                 for (r in Shared.raw.value) {
@@ -137,8 +192,8 @@ private class OverlayView(context: Context) : View(context) {
     private fun drawAll(canvas: Canvas) {
         super.onDraw(canvas)
         val W = width.toFloat(); val H = height.toFloat()
-        val targets = Shared.targets.value
-        for (t in targets) {
+        textPaint.textSize = 27f
+        for (t in poses.values) {
             val bx = (t.cx - t.w / 2) * W
             val by = (t.cy - t.h / 2) * H
             val bw = t.w * W; val bh = t.h * H

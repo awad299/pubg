@@ -51,8 +51,8 @@ object IoUTracker {
         return if (uni<=0f) 0f else inter/uni
     }
 
-    /** update بكشوفات الإطار الحالي (cx,cy,w,h,score) — يعيد الأهداف للرسم */
-    fun update(dets: List<FloatArray>, maxMisses: Int = 8, minAge: Int = 2): List<Target> {
+    /** update بكشوفات الإطار الحالي — يعيد الأهداف للرسم */
+    fun update(dets: List<FloatArray>, maxMisses: Int = 4, minAge: Int = 2): List<Target> {
         // 1) تنبؤ بالمواقع من السرعة (Coast First)
         for (t in tracks) {
             t.cx += t.vx; t.cy += t.vy
@@ -85,11 +85,15 @@ object IoUTracker {
             if (!usedDet[di])
                 tracks.add(TrackedTarget(nextId++, d[0], d[1], d[2], d[3], d[4]))
         }
-        // 4) تقادم وموت
+        // 4) تقادم وموت — أقصر: الأشباح لا تعيش طويلًا (إصلاح #96 على الأيقونة)
         val alive = mutableListOf<TrackedTarget>()
         for ((ti,t) in tracks.withIndex()) {
             if (!matchedTrack[ti]) { t.misses++; t.age++ }
-            if (t.misses <= maxMisses) alive.add(t)
+            // موت فوري لو خرج من منطقة اللعب المتوقعة أو ثقته انهارت
+            val gone = t.misses > maxMisses ||
+                t.cx < -0.05f || t.cx > 1.05f || t.cy < -0.05f || t.cy > 1.05f ||
+                (t.age > 6 && t.score < 0.18f)
+            if (!gone) alive.add(t)
         }
         tracks.clear(); tracks.addAll(alive)
 
