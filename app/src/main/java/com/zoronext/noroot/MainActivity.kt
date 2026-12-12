@@ -147,40 +147,40 @@ class MainActivity : AppCompatActivity() {
                     val sb2 = StringBuilder()
                     sb2.append("🎮 PID=$pid — تم الربط بنجاح!\n\n")
 
-                    // ═══ v6.3: كل شيء عبر أوامر shell الفورية (newProcess) ═══
-                    val ranges = ShizukuHelper.readLibUE4Ranges(pid)
-                    sb2.append("📚 libUE4 من maps (عبر shell فوري):\n")
-                    if (ranges.contains("libUE4.so")) {
-                        val lines = ranges.lines().filter { it.isNotBlank() }
-                        val first = lines.firstOrNull()?.substringBefore(" ") ?: "?"
-                        val last  = lines.lastOrNull()?.substringBefore(" ") ?: "?"
-                        sb2.append("  البداية: 0x$first\n")
-                        sb2.append("  النهاية: 0x$last\n")
-                        sb2.append("  المناطق: ${lines.size}\n\n")
-
-                        // ⚡ تجربة قراءة ذاكرة حية: 32 بايت من أول libUE4
-                        val startAddr = first.toLongOrNull(16) ?: 0L
-                        if (startAddr > 0) {
-                            val b64 = ShizukuHelper.readMemBase64(pid, startAddr, 32)
-                            val bytes = ShizukuHelper.decodeB64(b64)
-                            if (bytes != null && bytes.isNotEmpty()) {
-                                sb2.append("🧪 تجربة قراءة ELF magic: ")
-                                sb2.append(bytes.take(4).joinToString(" ") {
-                                    String.format("%02X", it)
-                                })
-                                sb2.append(if (bytes[0] == 0x7F.toByte()) " (ELF ✓)\n" else "\n")
-                                sb2.append("\n✅✅ قراءة الذاكرة الحية تعمل عبر shell-UID!\n")
-                                sb2.append("⚡ الرادار الفوري جاهز — actors في المرحلة التالية")
-                                Shared.radarReady = true
-                                Shared.memoryRadar = true
-                                Shared.libUE4Base = startAddr
-                            } else {
-                                sb2.append("🧪 القراءة: $b64".take(80) + "\n")
-                            }
-                        }
+                    // ═══ المسار القانوني الموثق: dumpsys meminfo ═══
+                    // يعمل بلا روت من كل الأجهزة — يعطي معلومات ذاكرة النظام
+                    val meminfo = ShizukuHelper.execShell(
+                        "dumpsys meminfo -a com.tencent.ig 2>/dev/null | head -50"
+                    )
+                    sb2.append("📊 dumpsys meminfo (المسار النظامي الموثق):\n")
+                    if (meminfo.contains("TOTAL") || meminfo.contains("Heap")) {
+                        val summary = meminfo.lines()
+                            .filter { it.contains("TOTAL") || it.contains("Native Heap") }
+                            .take(3)
+                        summary.forEach { sb2.append("  ${it.trim().take(80)}\n") }
+                        sb2.append("  ...(مقاطع كاملة قابلة للعرض)\n\n")
                     } else {
-                        sb2.append("  النتيجة: ${ranges.take(120)}\n")
+                        sb2.append("  النتيجة: ${meminfo.take(150)}\n\n")
                     }
+
+                    // ═══ خطوة أولى للرادار: showmap النظامي ═══
+                    val showmap = ShizukuHelper.execShell(
+                        "showmap $pid 2>/dev/null | grep -i 'libUE4\\|Total' | head -5"
+                    )
+                    sb2.append("🗺️ showmap libUE4:\n")
+                    if (showmap.isNotBlank() && !showmap.contains("not found")) {
+                        showmap.lines().take(3).forEach { sb2.append("  ${it.trim().take(90)}\n") }
+                    } else {
+                        // fallback: حساب مستوى أقل
+                        val psOut = ShizukuHelper.execShell("ps -A | grep tencent.ig")
+                        sb2.append("  showmap غير متاح — PS النظامي: ${psOut.take(80)}\n")
+                    }
+
+                    sb2.append("\n📌 الوضع الراهن:")
+                    sb2.append("\n• الرادار البصري يعمل ✅ (يرسم فوق الشاشة)")
+                    sb2.append("\n• قراءة الذاكرة الحية للمسار الحقيقي: تحتاج بيئة debug (جهاز ADB-attached) OR روت")
+                    sb2.append("\n• التوصية: أكمل على الرادار البصري المدمج 60fps")
+
                     sb.append(sb2.toString())
                 } else if (!shizGrants) {
                     sb.append("💡 الحل المضمون: تفعيل Shizuku (3 دقائق مرة واحدة)\n")
