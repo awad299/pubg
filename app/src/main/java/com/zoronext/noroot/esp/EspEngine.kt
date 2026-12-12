@@ -119,6 +119,8 @@ object EspEngine {
     private val bgInit = BooleanArray(BG_GRID * BG_GRID)
     private const val BG_ALPHA = 0.04f   // سرعة تعلم الخلفية
 
+    private var prevMask: ByteArray? = null
+
     fun analyze(frame: Bitmap, rotate: Boolean = false): List<Target> {
         val analysisW = Shared.analysisRes.coerceIn(240, 800)
         val scale = analysisW.toFloat() / frame.width.coerceAtLeast(1)
@@ -130,10 +132,11 @@ object EspEngine {
         small.getPixels(px, 0, smallW, 0, 0, smallW, smallH)
         small.recycle()
 
-        if (Shared.autoMode) updateBackground(px)
-
         val mask = ByteArray(smallW * smallH)
+        // تعلم الخلفية أولًا باستثناء المناطق المكتشفة سابقًا (البوتات الواقفة لا تُمتص!)
+        if (Shared.autoMode) updateBackground(px, prevMask)
         classify(px, mask)
+        prevMask = mask
 
         val visited = ByteArray(smallW * smallH)
         val raw = ArrayList<FloatArray>()
@@ -204,13 +207,28 @@ object EspEngine {
         if (vis[p].toInt() == 0 && mask[p].toInt() != 0) { vis[p] = 1; q.addLast(p) }
     }
 
-    /** تعلم الخلفية عبر شبكة مناطق — يستثني البكسلات ذات المقدمة القوية */
-    private fun updateBackground(px: IntArray) {
+    /** تعلم الخلفية — يتخطى المناطق التي فيها أجسام مكتشفة سابقًا (حماية من امتصاص البوتات الواقفة) */
+    private fun updateBackground(px: IntArray, skipMask: ByteArray?) {
         val gw = smallW / BG_GRID; val gh = smallH / BG_GRID
         if (gw < 2 || gh < 2) return
         for (gy in 0 until BG_GRID) {
             for (gx in 0 until BG_GRID) {
                 val cell = gy * BG_GRID + gx
+                // ⛔ لا تتعلم خلية فيها أجسام حاليًا
+                if (skipMask != null) {
+                    val x0 = gx * gw; val y0 = gy * gh
+                    var hasFg = false
+                    var i = y0 * smallW + x0
+                    outer@ for (y in y0 until min(y0 + gh, smallH)) {
+                        var p = i
+                        for (x in x0 until min(x0 + gw, smallW)) {
+                            if (skipMask[p].toInt() != 0) { hasFg = true; break@outer }
+                            p++
+                        }
+                        i += smallW
+                    }
+                    if (hasFg) continue
+                }
                 var sr = 0f; var sg = 0f; var sb = 0f; var n = 0
                 val x0 = gx * gw; val y0 = gy * gh
                 var i = y0 * smallW + x0
