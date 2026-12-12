@@ -1,28 +1,25 @@
 package com.zoronext.noroot.perf
 
+import android.content.ComponentName
 import android.content.Context
-import android.os.ParcelFileDescriptor
+import android.content.ServiceConnection
+import android.os.IBinder
 import android.widget.Toast
-import moe.shizuku.server.IShizukuService
 import rikka.shizuku.Shizuku
-import rikka.shizuku.ShizukuBinderWrapper
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
- * ShizukuHelper v6 — المسار النهائي الموثق:
- *
- * نستدعي IShizukuService.newProcess() مباشرة عبر ShizukuBinderWrapper
- * — نفس أسلوب عيّنة Shizuku API الرسمية (sample "runtime exec").
- * لا UserService binding، لا عمليات خدمة وسطى، لا مهل طوي��ة.
- *
- * الاستجابة الفعلية: 50-300ms لكل أمر.
+ * ShizukuHelper v6.2 — الخدمة تعمل بـshell-UID ولديها صلاحية SELinux
+ * قراءة /proc/pid/mem! (المسار المحجوب من app-UID أصبح متاحًا من shell)
  */
 object ShizukuHelper {
 
     private const val REQ_CODE = 1201
+    @Volatile private var cmdProxy: ICmd? = null
+    private val proxyLock = Any()
 
-    fun available(): Boolean = try {
-        Shizuku.pingBinder()
-    } catch (_: Throwable) { false }
+    fun available(): Boolean = try { Shizuku.pingBinder() } catch (_: Throwable) { false }
 
     fun granted(): Boolean = try {
         available() && Shizuku.checkSelfPermission() == 0
@@ -30,7 +27,7 @@ object ShizukuHelper {
 
     fun request(onDone: (Boolean) -> Unit) {
         if (!available()) { onDone(false); return }
-        val latch = java.util.concurrent.CountDownLatch(1)
+        val latch = CountDownLatch(1)
         var ok = false
         val l = object : Shizuku.OnRequestPermissionResultListener {
             override fun onRequestPermissionResult(requestCode: Int, grantResult: Int) {
@@ -45,36 +42,46 @@ object ShizukuHelper {
         try { Shizuku.requestPermission(REQ_CODE) } catch (t: Throwable) {
             Shizuku.removeRequestPermissionResultListener(l); onDone(false); return
         }
-        Thread { latch.await(60, java.util.concurrent.TimeUnit.SECONDS); onDone(ok) }.start()
+        Thread { latch.await(60, TimeUnit.SECONDS); onDone(ok) }.start()
     }
 
-    /** ⚡ الخدمة IShizukuService عبر Binder wrapper (المسار الرسمي) */
-    private fun service(): IShizukuService? {
-        return try {
-            val binder = Shizuku.getBinder() ?: return null
-            val wrapped = ShizukuBinderWrapper(binder)
-            IShizukuService.Stub.asInterface(wrapped)
-        } catch (_: Throwable) { null }
-    }
+    /** تأمين بروكسي الخدمة (أول مرة 15 ثانية، بعدها فوري) */
+    fun ensureProxy(): ICmd? = synchronized(proxyLock) {
+        cmdProxy?.let { return it }
+        val latch = CountDownLatch(1)
+        var captured: ICmd? = null
+        val args = Shizuku.UserServiceArgs(
+            ComponentName(BuildConfigHolder.PKG, CmdService::class.java.name)
+        ).daemon(true).tag("zoro-cmd").version(3).processNameSuffix("cmd")
 
-    /**
-     * تنفيذ أمر shell فوري عبر newProcess.
-     * يعيد stdout (أو stderr عند الفشل) مع كلمة سبب عند الخطأ.
-     */
-    fun execShell(cmd: String): String {
-        if (!granted()) return "shizuku-not-granted"
-        val svc = service() ?: return "no-service-binder"
-        return try {
-            val proc = svc.newProcess(arrayOf("sh", "-c", cmd), null, "/")
-            val out = ParcelFileDescriptor.AutoCloseInputStream(proc.inputStream)
-                .bufferedReader().readText()
-            val err = ParcelFileDescriptor.AutoCloseInputStream(proc.errorStream)
-                .bufferedReader().readText()
-            proc.waitFor()
-            (out.ifBlank { err }).trim()
-        } catch (t: Throwable) {
-            "err:${t.message?.take(80)}"
+        val conn = object : ServiceConnection {
+            override fun onServiceConnected(n: ComponentName?, b: IBinder?) {
+                captured = ICmd.Stub.asInterface(b)
+                cmdProxy = captured
+                latch.countDown()
+            }
+            override fun onServiceDisconnected(n: ComponentName?) { cmdProxy = null }
         }
+        try { Shizuku.bindUserService(args, conn) } catch (_: Throwable) { return null }
+        latch.await(15, TimeUnit.SECONDS)
+        return captured
+    }
+
+    fun execShell(cmd: String): String {
+        val p = ensureProxy() ?: return "proxy-null"
+        return try { p.run(cmd) } catch (t: Throwable) { "err:${t.message?.take(60)}" }
+    }
+
+    /** ⚡ قراءة ذاكرة عملية — عبر shell-UID! */
+    fun readMem(pid: Int, addr: Long, len: Int): ByteArray? {
+        val p = ensureProxy() ?: return null
+        return try { p.readMemRegion(pid, addr, len) } catch (_: Throwable) { null }
+    }
+
+    /** حدود libUE4 من maps مباشرة (عبر shell) */
+    fun readLibUE4Ranges(pid: Int): String {
+        val p = ensureProxy() ?: return "proxy-null"
+        return try { p.readMapsRanges(pid) } catch (t: Throwable) { "err:${t.message}" }
     }
 
     suspend fun exec(ctx: Context, cmd: String): String =

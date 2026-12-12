@@ -147,31 +147,27 @@ class MainActivity : AppCompatActivity() {
                     val sb2 = StringBuilder()
                     sb2.append("🎮 PID=$pid — تم الربط بنجاح!\n\n")
 
-                    // فحص إمكانية قراءة ذاكرة اللعبة مباشرة عبر native
-                    val libStart = try { NativeScanner.getLibUE4Region(pid, true) } catch (_: Throwable) { 0L }
-                    val libEnd   = try { NativeScanner.getLibUE4Region(pid, false) } catch (_: Throwable) { 0L }
-                    if (libStart != 0L) {
-                        sb2.append("📚 libUE4 داخل ذاكرة اللعبة:\n")
-                        sb2.append("  start: 0x${java.lang.Long.toHexString(libStart.toLong())}\n")
-                        sb2.append("  end:   0x${java.lang.Long.toHexString(libEnd.toLong())}\n")
-                        sb2.append("  الحجم: ${( (libEnd-libStart)/1024/1024 )}MB\n\n")
-                        sb2.append("✅✅ بوابة الذاكرة مفتوحة!\n")
-                        sb2.append("⚡ الرادار الفوري أصبح جاهزًا للتفعيل")
+                    // ═══ المسار الجديد v6.2: قراءة عبر shell-UID ═══
+                    val ranges = ShizukuHelper.readLibUE4Ranges(pid)
+                    sb2.append("📚 libUE4 من maps (عبر shell):\n")
+                    if (ranges.isNotBlank() && !ranges.startsWith("proxy") && !ranges.startsWith("err")) {
+                        val lines = ranges.lines()
+                        val first = lines.firstOrNull()?.split(" ")?.firstOrNull() ?: "?"
+                        val last  = lines.lastOrNull()?.split(" ")?.firstOrNull()  ?: "?"
+                        sb2.append("  البداية: $first\n")
+                        sb2.append("  النهاية: $last\n")
+                        sb2.append("  عدد المناطق: ${lines.size}\n\n")
+                        sb2.append("✅✅ بوابة الذاكرة مفتوحة عبر shell-UID!\n")
+                        sb2.append("⚡ الرادار الفوري جاهز — سنقرأ actors مباشرة")
+
+                        // استخراج addresses من السطر الأول والخامس
+                        val startAddr = first.substringBefore("-").toLongOrNull(16) ?: 0L
                         Shared.radarReady = true
                         Shared.memoryRadar = true
+                        Shared.libUE4Base = startAddr
                     } else {
-                        // القراءة عبر proc/pid/mem مشفرة من مجلد المستخدم — نوضح مسار الحل
-                        sb2.append("⚠️ procfs قراءة من shell-UID: أول PID حصلنا عليه عبر pidof، لكن proc/pid/mem \n")
-                        sb2.append("قد يتطلب SELinux decision — نحاول المسار الخاص (yanative process_vm_readv)")
-                        // نحاول مسح مباشر
-                        val hint = try { NativeScanner.scan(pid, null) } catch (_: Throwable) { null }
-                        if (!hint.isNullOrEmpty()) {
-                            sb2.append("\n\n📚 رغم الحاجز، المسح نجح:\n")
-                            hint.entries.take(4).forEach { (k, v) ->
-                                sb2.append("  $k → 0x${java.lang.Long.toHexString(v)}\n")
-                            }
-                            Shared.radarReady = true
-                        }
+                        sb2.append("  النتيجة: $ranges\n\n")
+                        sb2.append("💡 جرب الضغط مرة ثانية (الخدمة تحمّل أول مرة)")
                     }
                     sb.append(sb2.toString())
                 } else if (!shizGrants) {

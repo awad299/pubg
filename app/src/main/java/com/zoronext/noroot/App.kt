@@ -46,7 +46,6 @@ object Shared {
     var worldPtr: Long = 0L
     var gNamesBase: Long = 0L
     var libUE4Base: Long = 0L
-
     /* ---------- الإعدادات ---------- */
     var espBoxes    = true   // صناديق على الأعداء
     var espLines    = true   // خط من مركز الشاشة للهدف
