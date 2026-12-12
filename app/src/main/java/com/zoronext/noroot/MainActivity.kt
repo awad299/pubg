@@ -280,9 +280,7 @@ class MainActivity : AppCompatActivity() {
         refreshStatus()
         // 🔥 تسخين Shizuku عند فتح التطبيق — يبدأ ربط الخدمة في الخلفية مبكرًا
         // (النسخة v5.6: يبدأ حتى قبل أن يطلب المستخدم شيئًا — يحفظ وقت الاستجابة)
-        Thread {
-            try { com.zoronext.noroot.perf.ShizukuHelper.warmUp() } catch (_: Throwable) {}
-        }.start()
+        // 🔥 تسخين غير ضروري في v6 — newProcess فوري بلاuserService
 
         // تشغيل ذاتي: إذا التصاريح ممنوحة من جلسة سابقة، شغّل كل شيء بلا ضغطة
         if (Settings.canDrawOverlays(this) && isAccOn()) {

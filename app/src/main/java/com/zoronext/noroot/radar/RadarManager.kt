@@ -40,20 +40,14 @@ object RadarManager {
      * يعمل خلال <200ms بلا userService binding يعقد الأمور.
      */
     fun attachPubg(): Boolean {
-        // المسار 1: direct transact (الأسرع والأوثق)
+        // المسار 1: direct newProcess عبر IShizukuService (v6 — فوري)
         if (ShizukuHelper.granted()) {
-            try {
-                // الخدمة Shizuku server تدعم newProcess عبر transaction
-                val shizukuSvc = com.zoronext.noroot.perf.ShizukuService()
-                for (pkg in PKGS) {
-                    val out = shizukuSvc.quickCommand("pidof $pkg", timeoutMs = 2500)
-                    lastDiag = "direct(pidof $pkg)='$out'"
-                    val pid = out.trim().split(Regex("\\s+")).firstOrNull()?.toIntOrNull()
-                    if (pid != null && pid > 0) { attachedPid = pid; return true }
-                    if (out.startsWith("err:")) break
-                }
-            } catch (t: Throwable) {
-                lastDiag = "directErr:${t.message?.take(60)}"
+            for (pkg in PKGS) {
+                val out = ShizukuHelper.execShell("pidof $pkg")
+                lastDiag = "direct(pidof $pkg)='$out'"
+                val pid = out.trim().split(Regex("\\s+")).firstOrNull()?.toIntOrNull()
+                if (pid != null && pid > 0) { attachedPid = pid; return true }
+                if (out.startsWith("err:")) break
             }
         } else {
             lastDiag = "Shizuku غير ممنوح"

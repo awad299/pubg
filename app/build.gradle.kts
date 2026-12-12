@@ -20,8 +20,8 @@ android {
         applicationId = "com.zoronext.noroot"
         minSdk = 26
         targetSdk = 34
-        versionCode = 30
-        versionName = "5.5-lite"
+        versionCode = 31
+        versionName = "6.0-direct"
     }
 
     buildTypes {
@@ -54,7 +54,8 @@ dependencies {
     implementation("androidx.constraintlayout:constraintlayout:2.1.4")
     implementation("androidx.preference:preference-ktx:1.2.1")
 
-    // Shizuku (تفويض ADB بدون روت — اختياري)
+    // Shizuku (تفويض ADB بدون روت)
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
+    implementation("dev.rikka.shizuku:aidl:13.1.5")   // ⚡ IShizukuService مباشرة
 }
