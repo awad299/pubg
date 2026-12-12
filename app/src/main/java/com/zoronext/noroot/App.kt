@@ -15,6 +15,7 @@ data class Target(
     val w: Float,       // عرض الصندوق 0..1
     val h: Float,       // ارتفاع الصندوق 0..1
     val score: Float,   // ثقة 0..1
+    val id: Int = 0,    // معرّف التتبّع (ثابت لكل شخصية)
 )
 
 object Shared {

@@ -154,6 +154,9 @@ class FloatingMenuService : android.app.Service() {
         }
         h.post(tick)
 
+        // بوت: خلايا Debug ثابتة قرب الأعلى تشوش؟ نجعل العداد يعرض حجم التتبّع الحي مباشرة
+        // (المصدر نفسه الذي يرسم به ESP) — لا تفرق بين الرسم والعدّاد
+
         title("⚡ النظام التلقائي v2")
         sw("رادار ذاتي (بلا معايرة)", { Shared.autoMode }, { Shared.autoMode = it; Shared.saveProfile(this) })
         sw("الهيكل العظمي 🦴", { Shared.skeleton }, { Shared.skeleton = it; Shared.saveProfile(this) })

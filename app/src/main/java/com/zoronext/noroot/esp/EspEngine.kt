@@ -20,6 +20,88 @@ import kotlin.math.min
  *
  * Bitmask: 1=معايرة, 2=بشرة, 4=مقدَمة عن الخلفية
  */
+/** هدف مُتتبَّع بحالة كاملة (IoU + Coast) */
+data class TrackedTarget(
+    val id: Int,
+    var cx: Float, var cy: Float, var w: Float, var h: Float,
+    var score: Float,
+    var misses: Int = 0,          // إطارات بلا مطابقة
+    var age: Int = 1,             // كم إطار عاش
+    var vx: Float = 0f, var vy: Float = 0f, // سرعة تقديرية (للتنبؤ)
+)
+
+/**
+ * متتبّع IoU باقتراحح (Prediction):
+ * - يطابق الكشوفات الجديدة بالكائنات القديمة عبر تقاطع-على-الاتحاد
+ * - إن غاب الهدف إطارًا: يتنبأ موقعه بالسرعة ويستمر بالرسم (Coast) حتى 8 إطارات
+ * - الأهداف الجديدة تحتاج عمرًا قبل النشر (منع الوميض)
+ */
+object IoUTracker {
+    private var nextId = 1
+    val tracks = mutableListOf<TrackedTarget>()
+
+    private fun iou(a: TrackedTarget, bx: Float, by: Float, bw: Float, bh: Float): Float {
+        val ax0=a.cx-a.w/2; val ay0=a.cy-a.h/2; val ax1=a.cx+a.w/2; val ay1=a.cy+a.h/2
+        val bx0=bx-bw/2;   val by0=by-bh/2;   val bx1=bx+bw/2;   val by1=by+bh/2
+        val ix0=max(ax0,bx0); val iy0=max(ay0,by0)
+        val ix1=min(ax1,bx1); val iy1=min(ay1,by1)
+        val iw=(ix1-ix0).coerceAtLeast(0f); val ih=(iy1-iy0).coerceAtLeast(0f)
+        val inter=iw*ih
+        val uni=a.w*a.h + bw*bh - inter
+        return if (uni<=0f) 0f else inter/uni
+    }
+
+    /** update بكشوفات الإطار الحالي (cx,cy,w,h,score) — يعيد الأهداف للرسم */
+    fun update(dets: List<FloatArray>, maxMisses: Int = 8, minAge: Int = 2): List<Target> {
+        // 1) تنبؤ بالمواقع من السرعة (Coast First)
+        for (t in tracks) {
+            t.cx += t.vx; t.cy += t.vy
+        }
+        // 2) مطابقة جشعة بأفضل IoU
+        val usedDet = BooleanArray(dets.size)
+        val pairs = mutableListOf<Triple<Int, Int, Float>>() // trackIdx, detIdx, iou
+        for ((ti,t) in tracks.withIndex())
+            for ((di,d) in dets.withIndex())
+                pairs.add(Triple(ti, di, iou(t, d[0], d[1], d[2], d[3])))
+        pairs.sortByDescending { it.third }
+
+        val matchedTrack = BooleanArray(tracks.size)
+        for ((ti,di,v) in pairs) {
+            if (v < 0.12f) break
+            if (matchedTrack[ti] || usedDet[di]) continue
+            matchedTrack[ti]=true; usedDet[di]=true
+            val t=tracks[ti]; val d=dets[di]
+            // سرعة ناعمة
+            t.vx = 0.6f*t.vx + 0.4f*(d[0]-t.cx)
+            t.vy = 0.6f*t.vy + 0.4f*(d[1]-t.cy)
+            t.cx=d[0]; t.cy=d[1]
+            t.w = t.w*0.7f + d[2]*0.3f
+            t.h = t.h*0.7f + d[3]*0.3f
+            t.score = maxOf(t.score*0.85f, d[4])
+            t.misses = 0; t.age++
+        }
+        // 3) إنشاء مسارات للكشوفات غير المطابقة
+        for ((di,d) in dets.withIndex()) {
+            if (!usedDet[di])
+                tracks.add(TrackedTarget(nextId++, d[0], d[1], d[2], d[3], d[4]))
+        }
+        // 4) تقادم وموت
+        val alive = mutableListOf<TrackedTarget>()
+        for ((ti,t) in tracks.withIndex()) {
+            if (!matchedTrack[ti]) { t.misses++; t.age++ }
+            if (t.misses <= maxMisses) alive.add(t)
+        }
+        tracks.clear(); tracks.addAll(alive)
+
+        // 5) نشر المستقر فقط
+        return tracks.filter { it.age >= minAge }.map {
+            Target(it.cx, it.cy, it.w, it.h, it.score, it.id)
+        }
+    }
+
+    fun reset() { tracks.clear() }
+}
+
 object EspEngine {
 
     private var smallW = 0; private var smallH = 0
@@ -89,10 +171,10 @@ object EspEngine {
         val rawAll = raw
 
         // 2) الفلترة الشكلية النهائية (بالبيانات الحقيقية لكل كتلة)
-        val picked = rawAll
+        val filtered = rawAll
             .filter { shapeOk(it[7].toInt(), it[5].toInt(), it[6].toInt(), it[2], it[3], it[0], it[1]) }
             .sortedByDescending { it[4] * centerWeight(it[0], it[1]) }
-            .take(Shared.maxYTargets).toMutableList()
+            .take(Shared.maxYTargets)
 
         // وضع Debug: انشر كل المرشحين الخام للرسم كنقاط صفراء
         if (Shared.debugMode) {
@@ -101,7 +183,8 @@ object EspEngine {
             })
         } else Shared.publishRaw(emptyList())
 
-        return track(picked)
+        // ═══ التتبّع الحقيقي: IoU + تنبؤ + Coast (لا وميض ولا انقطاع) ═══
+        return IoUTracker.update(filtered)
     }
 
     /** وزن الموقع: المركز أهم، والأطراف (HUD) أقل أهمية */

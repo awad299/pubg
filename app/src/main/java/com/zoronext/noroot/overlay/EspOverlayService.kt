@@ -153,7 +153,8 @@ private class OverlayView(context: Context) : View(context) {
             if (Shared.espInfo) {
                 val est = (1600 / (t.h * H).coerceAtLeast(10f)).roundToInt()
                     .coerceIn(5, 900) // تقدير مسافة عبر ارتفاع الصندوق
-                canvas.drawText("≈${est}m  ${(t.score * 100).roundToInt()}%", bx, by - 8f, textPaint)
+                val idTag = if (t.id > 0) "#${t.id} " else ""
+                canvas.drawText("${idTag}≈${est}m  ${(t.score * 100).roundToInt()}%", bx, by - 8f, textPaint)
             }
         }
     }
