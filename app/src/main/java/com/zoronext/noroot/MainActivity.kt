@@ -83,7 +83,7 @@ class MainActivity : AppCompatActivity() {
             toast("ظهر زر الجوهرة Z 🟢")
         }
         findViewById<Button>(R.id.btn_accessibility).setOnClickListener {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            showAccessWizard()
         }
         findViewById<Button>(R.id.btn_boost).setOnClickListener {
             val n = GameBooster.boost(this)
@@ -146,6 +146,54 @@ class MainActivity : AppCompatActivity() {
         Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
             ?.contains(packageName) == true
 
+    /** معالج سامسونج: الحاجب التلقائي يمنع تفعيل الخدمة للتطبيقات المثبتة خارج المتاجر */
+    private fun showAccessWizard() {
+        val samsung = android.os.Build.MANUFACTURER.contains("samsung", ignoreCase = true)
+        if (isAccOn()) {
+            toast("✅ خدمة الوصول مفعّلة — الرادار جاهز")
+            return
+        }
+        val msg = if (samsung) {
+            "لأن التطبيق مثبت خارج متجر جوجل، الحاجب التلقائي يمنع تفعيل الخدمة.\n\n" +
+            "الخطوات (30 ثانية):\n" +
+            "1️⃣ اضغط «افتح إعدادات الأمان» بالأسفل\n" +
+            "2️⃣ أطفئ «الحاجب التلقائي» (Auto Blocker)\n" +
+            "3️⃣ ارجع هنا واضغط «تفعيل الخدمة الآن»\n" +
+            "4️⃣ شغّل مفتاح خدمة زورو نو روت ← سماح\n\n" +
+            "💡 بعدها يمكنك إعادة تشغيل الحاجب — التصريح يبقى محفوظًا"
+        } else {
+            "شغّل مفتاح خدمة «Zoro NoRoot» من قائمة الخدمات ثم اضغط سماح"
+        }
+        AlertDialog.Builder(this)
+            .setTitle("🔐 تفعيل خدمة الوصول")
+            .setMessage(msg)
+            .setPositiveButton("🚪 فتح إعدادات الأمان") { _, _ ->
+                wantAutoResume = true   // عند العرض تلقائيًا افتح قائمة الخدمة
+                openSecuritySettings()
+            }
+            .setNegativeButton("تفعيل الخدمة الآن") { _, _ ->
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+            .show()
+    }
+
+    private fun openSecuritySettings() {
+        // مسار سامسونج المباشر لصفحة الأمان ثم fallback عام
+        try {
+            val i = Intent()
+            i.component = android.content.ComponentName(
+                "com.samsung.android.sm.ui", "com.samsung.android.sm.ui.security.SecurityMainHubActivity"
+            )
+            startActivity(i)
+        } catch (_: Throwable) {
+            try {
+                startActivity(Intent("com.samsung.android.sm.ui.SECURITY"))
+            } catch (_: Throwable) {
+                startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
+            }
+        }
+    }
+
     private fun toast(m: String) = Toast.makeText(this, m, Toast.LENGTH_SHORT).show()
 
     override fun onResume() {
@@ -157,6 +205,16 @@ class MainActivity : AppCompatActivity() {
             EspOverlayService.start(this)
             Shared.accCaptureActive = true
         }
+        // سلوك ذكي: إذا كان الإذن فوق التطبيقات جاهزًا والخدمة مفعلة الآن → ارفع اللوحة فورًا
+        if (wantAutoResume) {
+            wantAutoResume = false
+            if (isAccOn()) {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+        }
     }
+
+    /** علم داخلي: يفتح قائمة الخدمات تلقائيًا بعد عودة المستخدم من إطفاء الحاجب */
+    private var wantAutoResume = false
     override fun onDestroy() { scope.cancel(); super.onDestroy() }
 }
