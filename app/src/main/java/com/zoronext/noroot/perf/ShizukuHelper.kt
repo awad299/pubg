@@ -1,23 +1,22 @@
 package com.zoronext.noroot.perf
 
-import android.content.ComponentName
 import android.content.Context
-import android.content.ServiceConnection
-import android.os.IBinder
+import android.os.ParcelFileDescriptor
 import android.widget.Toast
+import moe.shizuku.server.IShizukuService
 import rikka.shizuku.Shizuku
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import rikka.shizuku.ShizukuBinderWrapper
 
 /**
- * ShizukuHelper v6.2 — الخدمة تعمل بـshell-UID ولديها صلاحية SELinux
- * قراءة /proc/pid/mem! (المسار المحجوب من app-UID أصبح متاحًا من shell)
+ * ShizukuHelper v6.3 — المسار المباشر المُثبت (من v6.0) + قراءة ذاكرة عبر shell.
+ *
+ * 🧠 المفتاح: العملية التي يطلقها newProcess تعمل بـshell-UID (2000)
+ *    ولديها صلاحية SELinux لقراءة /proc/pid/mem لأي تطبيق!
+ *    نقرأ الذاكرة عبر `dd` ثم نرمّزها base64 — كل شيء داخل استدعاء واحد فوري.
  */
 object ShizukuHelper {
 
     private const val REQ_CODE = 1201
-    @Volatile private var cmdProxy: ICmd? = null
-    private val proxyLock = Any()
 
     fun available(): Boolean = try { Shizuku.pingBinder() } catch (_: Throwable) { false }
 
@@ -27,7 +26,7 @@ object ShizukuHelper {
 
     fun request(onDone: (Boolean) -> Unit) {
         if (!available()) { onDone(false); return }
-        val latch = CountDownLatch(1)
+        val latch = java.util.concurrent.CountDownLatch(1)
         var ok = false
         val l = object : Shizuku.OnRequestPermissionResultListener {
             override fun onRequestPermissionResult(requestCode: Int, grantResult: Int) {
@@ -42,47 +41,51 @@ object ShizukuHelper {
         try { Shizuku.requestPermission(REQ_CODE) } catch (t: Throwable) {
             Shizuku.removeRequestPermissionResultListener(l); onDone(false); return
         }
-        Thread { latch.await(60, TimeUnit.SECONDS); onDone(ok) }.start()
+        Thread { latch.await(60, java.util.concurrent.TimeUnit.SECONDS); onDone(ok) }.start()
     }
 
-    /** تأمين بروكسي الخدمة (أول مرة 15 ثانية، بعدها فوري) */
-    fun ensureProxy(): ICmd? = synchronized(proxyLock) {
-        cmdProxy?.let { return it }
-        val latch = CountDownLatch(1)
-        var captured: ICmd? = null
-        val args = Shizuku.UserServiceArgs(
-            ComponentName(BuildConfigHolder.PKG, CmdService::class.java.name)
-        ).daemon(true).tag("zoro-cmd").version(3).processNameSuffix("cmd")
-
-        val conn = object : ServiceConnection {
-            override fun onServiceConnected(n: ComponentName?, b: IBinder?) {
-                captured = ICmd.Stub.asInterface(b)
-                cmdProxy = captured
-                latch.countDown()
-            }
-            override fun onServiceDisconnected(n: ComponentName?) { cmdProxy = null }
-        }
-        try { Shizuku.bindUserService(args, conn) } catch (_: Throwable) { return null }
-        latch.await(15, TimeUnit.SECONDS)
-        return captured
+    /** ⚡ الخدمة عبر Binder wrapper — فوري */
+    private fun service(): IShizukuService? {
+        return try {
+            val binder = Shizuku.getBinder() ?: return null
+            val wrapped = ShizukuBinderWrapper(binder)
+            IShizukuService.Stub.asInterface(wrapped)
+        } catch (_: Throwable) { null }
     }
 
+    /** تنفيذ أمر shell فوري (50-300ms) — يعمل بـshell-UID */
     fun execShell(cmd: String): String {
-        val p = ensureProxy() ?: return "proxy-null"
-        return try { p.run(cmd) } catch (t: Throwable) { "err:${t.message?.take(60)}" }
+        if (!granted()) return "shizuku-not-granted"
+        val svc = service() ?: return "no-service-binder"
+        return try {
+            val proc = svc.newProcess(arrayOf("sh", "-c", cmd), null, "/")
+            val out = ParcelFileDescriptor.AutoCloseInputStream(proc.inputStream)
+                .bufferedReader().readText()
+            val err = ParcelFileDescriptor.AutoCloseInputStream(proc.errorStream)
+                .bufferedReader().readText()
+            proc.waitFor()
+            (out.ifBlank { err }).trim()
+        } catch (t: Throwable) {
+            "err:${t.message?.take(80)}"
+        }
     }
 
-    /** ⚡ قراءة ذاكرة عملية — عبر shell-UID! */
-    fun readMem(pid: Int, addr: Long, len: Int): ByteArray? {
-        val p = ensureProxy() ?: return null
-        return try { p.readMemRegion(pid, addr, len) } catch (_: Throwable) { null }
+    /** حدود libUE4 من maps — عبر shell (فوري) */
+    fun readLibUE4Ranges(pid: Int): String =
+        execShell("grep libUE4.so /proc/$pid/maps | head -30")
+
+    /**
+     * ⚡⚡ قراءة ذاكرة عملية عبر shell: dd + base64
+     * تعمل بتصريح SELinux=shell — المسموح الوحيد بدون روت!
+     */
+    fun readMemBase64(pid: Int, addr: Long, len: Int): String {
+        val cmd = "dd if=/proc/$pid/mem bs=1 skip=$addr count=$len 2>/dev/null | base64 -w0"
+        return execShell(cmd)
     }
 
-    /** حدود libUE4 من maps مباشرة (عبر shell) */
-    fun readLibUE4Ranges(pid: Int): String {
-        val p = ensureProxy() ?: return "proxy-null"
-        return try { p.readMapsRanges(pid) } catch (t: Throwable) { "err:${t.message}" }
-    }
+    fun decodeB64(b64: String): ByteArray? = try {
+        android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+    } catch (_: Throwable) { null }
 
     suspend fun exec(ctx: Context, cmd: String): String =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { execShell(cmd) }

@@ -147,27 +147,39 @@ class MainActivity : AppCompatActivity() {
                     val sb2 = StringBuilder()
                     sb2.append("🎮 PID=$pid — تم الربط بنجاح!\n\n")
 
-                    // ═══ المسار الجديد v6.2: قراءة عبر shell-UID ═══
+                    // ═══ v6.3: كل شيء عبر أوامر shell الفورية (newProcess) ═══
                     val ranges = ShizukuHelper.readLibUE4Ranges(pid)
-                    sb2.append("📚 libUE4 من maps (عبر shell):\n")
-                    if (ranges.isNotBlank() && !ranges.startsWith("proxy") && !ranges.startsWith("err")) {
-                        val lines = ranges.lines()
-                        val first = lines.firstOrNull()?.split(" ")?.firstOrNull() ?: "?"
-                        val last  = lines.lastOrNull()?.split(" ")?.firstOrNull()  ?: "?"
-                        sb2.append("  البداية: $first\n")
-                        sb2.append("  النهاية: $last\n")
-                        sb2.append("  عدد المناطق: ${lines.size}\n\n")
-                        sb2.append("✅✅ بوابة الذاكرة مفتوحة عبر shell-UID!\n")
-                        sb2.append("⚡ الرادار الفوري جاهز — سنقرأ actors مباشرة")
+                    sb2.append("📚 libUE4 من maps (عبر shell فوري):\n")
+                    if (ranges.contains("libUE4.so")) {
+                        val lines = ranges.lines().filter { it.isNotBlank() }
+                        val first = lines.firstOrNull()?.substringBefore(" ") ?: "?"
+                        val last  = lines.lastOrNull()?.substringBefore(" ") ?: "?"
+                        sb2.append("  البداية: 0x$first\n")
+                        sb2.append("  النهاية: 0x$last\n")
+                        sb2.append("  المناطق: ${lines.size}\n\n")
 
-                        // استخراج addresses من السطر الأول والخامس
-                        val startAddr = first.substringBefore("-").toLongOrNull(16) ?: 0L
-                        Shared.radarReady = true
-                        Shared.memoryRadar = true
-                        Shared.libUE4Base = startAddr
+                        // ⚡ تجربة قراءة ذاكرة حية: 32 بايت من أول libUE4
+                        val startAddr = first.toLongOrNull(16) ?: 0L
+                        if (startAddr > 0) {
+                            val b64 = ShizukuHelper.readMemBase64(pid, startAddr, 32)
+                            val bytes = ShizukuHelper.decodeB64(b64)
+                            if (bytes != null && bytes.isNotEmpty()) {
+                                sb2.append("🧪 تجربة قراءة ELF magic: ")
+                                sb2.append(bytes.take(4).joinToString(" ") {
+                                    String.format("%02X", it)
+                                })
+                                sb2.append(if (bytes[0] == 0x7F.toByte()) " (ELF ✓)\n" else "\n")
+                                sb2.append("\n✅✅ قراءة الذاكرة الحية تعمل عبر shell-UID!\n")
+                                sb2.append("⚡ الرادار الفوري جاهز — actors في المرحلة التالية")
+                                Shared.radarReady = true
+                                Shared.memoryRadar = true
+                                Shared.libUE4Base = startAddr
+                            } else {
+                                sb2.append("🧪 القراءة: $b64".take(80) + "\n")
+                            }
+                        }
                     } else {
-                        sb2.append("  النتيجة: $ranges\n\n")
-                        sb2.append("💡 جرب الضغط مرة ثانية (الخدمة تحمّل أول مرة)")
+                        sb2.append("  النتيجة: ${ranges.take(120)}\n")
                     }
                     sb.append(sb2.toString())
                 } else if (!shizGrants) {
