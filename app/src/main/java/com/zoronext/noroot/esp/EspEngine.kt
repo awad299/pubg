@@ -72,9 +72,9 @@ object EspEngine {
                 }
                 val w = (maxX - minX + 1).toFloat() / smallW
                 val h = (maxY - minY + 1).toFloat() / smallH
-                if (shapeOk(cnt, strong, w, h) && contrastOk(px, minX, minY, maxX, maxY)) {
-                    val cx = (minX + maxX) / 2f / smallW
-                    val cy = (minY + maxY) / 2f / smallH
+                val cx = (minX + maxX) / 2f / smallW
+                val cy = (minY + maxY) / 2f / smallH
+                if (shapeOk(cnt, strong, w, h, cx, cy) && contrastOk(px, minX, minY, maxX, maxY)) {
                     val sc = min(1f, (strong / (w * smallW * h * smallH)).coerceIn(0f, 1f))
                     raw.add(floatArrayOf(cx, cy, w, h, sc))
                 }
@@ -82,8 +82,20 @@ object EspEngine {
             idx++
         }
 
-        val picked = raw.sortedByDescending { it[4] }.take(Shared.maxYTargets).toMutableList()
+        val picked = raw.sortedByDescending { it[4] }
+            // أولوية لأهداف مركز الشاشة (أين يُوجد الأعداء فعلاً وليس أيقونات HUD)
+            .sortedByDescending { it[4] * centerWeight(it[0], it[1]) }
+            .take(Shared.maxYTargets).toMutableList()
         return track(picked)
+    }
+
+    /** وزن الموقع: المركز أهم، والأطراف (HUD) أقل أهمية */
+    private fun centerWeight(cx: Float, cy: Float): Float {
+        val dx = (cx - 0.5f) * 2f   // 0 بالمركز..1 بالأطراف
+        val dy = (cy - 0.5f) * 2f
+        val radial = kotlin.math.sqrt(dx * dx + dy * dy).coerceAtMost(1.4f)
+        // مركز قوي=1.0، أطراف=0.35
+        return (1.15f - radial * 0.55f).coerceIn(0.30f, 1.0f)
     }
 
     private fun tryVisit(p: Int, mask: ByteArray, vis: ByteArray, q: ArrayDeque<Int>) {
@@ -204,7 +216,7 @@ object EspEngine {
         return (abs(mi - mb) > 22f) || (di > 26f && db < 90f)
     }
 
-    private fun shapeOk(countPx: Int, strong: Int, w: Float, h: Float): Boolean {
+    private fun shapeOk(countPx: Int, strong: Int, w: Float, h: Float, cx: Float, cy: Float): Boolean {
         val rel = 0.00010f * smallW * smallH
         val minPx = (if (Shared.sensHigh) rel * 0.5f else rel).toInt().coerceAtLeast(5)
         if (countPx < minPx) return false
@@ -216,12 +228,22 @@ object EspEngine {
         if (w > 0.45f || h > 0.9f) return false
         val ar = w / max(h, 0.001f)
         val loAr = if (Shared.sensHigh) 0.10f else 0.18f
-        return ar in loAr..4.5f
+        if (ar !in loAr..4.5f) return false
+
+        // ═══ فلتر HUD: استبعاد مناطق أيقونات الواجهة الثابتة ═══
+        // أعلى يسار/يمين (خريطة، أصابع، نبض) وأسفل يمين/يسار (أزرار، ذخيرة)
+        val inTopHud  = cy < 0.13f && (cx < 0.28f || cx > 0.72f)
+        val inRightHud= cx > 0.82f && cy < 0.45f          // عمود أيقونات يمين
+        val inBotHud  = cy > 0.78f                        // شريط الأزرار السفلي
+        val miniMapOk = !(cx > 0.74f && cy < 0.20f)       // الخريطة المصغرة أعلى يمين
+        if (inTopHud || inRightHud || inBotHud || !miniMapOk) return false
+
+        return true
     }
 
-    /** تنعيم + مطابقة أقرب هدف سابق */
+    /** تنعيم + مطابقة أقرب هدف سابق — إعدادات ضد الوميض */
     private fun track(newOnes: List<FloatArray>): List<Target> {
-        val alpha = 0.35f
+        val alpha = 0.28f                      // تنعيم أقوى (أقل اهتزاز)
         val used = BooleanArray(prevTargets.size)
         val out = ArrayList<Target>(newOnes.size)
         for (n in newOnes) {
@@ -233,7 +255,7 @@ object EspEngine {
                 if (dd < bd) { bd = dd; bi = i }
             }
             val t: Target
-            if (bi >= 0 && bd < 0.08f) {
+            if (bi >= 0 && bd < 0.14f) {       // مطابقة أوسع (نفس الهدف يبقى مثبتا)
                 used[bi] = true
                 val p = prevTargets[bi]
                 t = Target(
@@ -241,10 +263,10 @@ object EspEngine {
                     cy = p.cy + (n[1] - p.cy) * alpha,
                     w = p.w + (n[2] - p.w) * alpha,
                     h = p.h + (n[3] - p.h) * alpha,
-                    score = p.score * 0.7f + n[4] * 0.3f,
+                    score = maxOf(p.score * 0.85f, n[4]) // إبقاء الثقة عالية (مقاومة وميض)
                 )
             } else {
-                t = Target(n[0], n[1], n[2], n[3], n[4] * 0.6f)
+                t = Target(n[0], n[1], n[2], n[3], n[4] * 0.75f)
             }
             out.add(t)
         }

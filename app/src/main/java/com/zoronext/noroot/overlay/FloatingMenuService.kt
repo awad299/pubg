@@ -277,21 +277,23 @@ class FloatingMenuService : android.app.Service() {
         }
         stTick.run()
 
-        /* لف اللوحة داخل Scroll بارتفاع 65% من الشاشة */
+        /* لف اللوحة داخل Scroll — عرض 40% من الشاشة فقط حتى لا تغطي اللعبة */
         val sv = ScrollView(this).apply {
             isVerticalScrollBarEnabled = true
             addView(p, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
         p.visibility = LinearLayout.VISIBLE
 
+        val screenW = resources.displayMetrics.widthPixels
         val plp = WindowManager.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            (scrH * 0.62f).toInt(),
+            (screenW * 0.40f).toInt(),
+            (scrH * 0.58f).toInt(),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.BOTTOM or Gravity.START
+            gravity = Gravity.END or Gravity.TOP
+            x = dp(10); y = dp(60)
         }
         wm!!.addView(sv, plp)
         panel = sv
