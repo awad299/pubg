@@ -224,16 +224,13 @@ class FloatingMenuService : android.app.Service() {
                     contentResolver, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
                 )?.contains("com.zoronext.noroot") == true
             } catch (_: Throwable) { false }
-            android.app.AlertDialog.Builder(this)
-                .setTitle("📡 الحالة المباشرة")
-                .setMessage(
-                    "خدمة الوصول: ${if (acc) "مفعّلة ✅" else "مغلقة ❌"}\n" +
-                    "لقطة أخيرة: ${if (f != null) "${f.width}×${f.height} ✅" else "لا توجد ❌"}\n" +
-                    "أهداف حالية: ${Shared.targets.value.size}\n" +
-                    "الالتقاط: ${if (Shared.accCaptureActive) "مفعل" else "مغلق"}"
-                )
-                .setPositiveButton("موافق", null)
-                .show()
+            val msg =
+                "خدمة الوصول: ${if (acc) "مفعّلة ✅" else "مغلقة ❌"}\n" +
+                "لقطة أخيرة: ${if (f != null) "${f.width}×${f.height} ✅" else "لا توجد ❌"}\n" +
+                "أهداف حالية: ${Shared.targets.value.size}\n" +
+                "داخل اللعبة: ${if (Shared.gameVisible) "نعم ✅" else "لا"}\n" +
+                "الالتقاط: ${if (Shared.accCaptureActive) "مفعل" else "مغلق"}"
+            showSafeDialog("📡 الحالة المباشرة", msg)
         })
 
         p.visibility = LinearLayout.GONE
@@ -297,6 +294,43 @@ class FloatingMenuService : android.app.Service() {
         }
         wm!!.addView(sv, plp)
         panel = sv
+    }
+
+    /** نافذة رسائل عائمة آمنة من داخل الخدمة (بديل AlertDialog الذي ينهار) */
+    private fun showSafeDialog(title: String, message: String) {
+        try {
+            val dp = { v: Int ->
+                TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
+            }
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(Color.parseColor("#F0101826"))
+                setPadding(dp(14), dp(10), dp(14), dp(12))
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#F0101826")); cornerRadius = 22f
+                    setStroke(dp(1), Color.parseColor("#39FF8A"))
+                }
+            }
+            box.addView(TextView(this).apply {
+                text = title; setTextColor(Color.parseColor("#39FF8A")); textSize = 15f
+                setPadding(0, 0, 0, dp(6))
+            })
+            box.addView(TextView(this).apply {
+                text = message; setTextColor(Color.WHITE); textSize = 13f
+            })
+            box.addView(Button(this).apply {
+                text = "إغلاق"
+                setBackgroundColor(Color.parseColor("#17263C")); setTextColor(Color.WHITE)
+                setOnClickListener { try { wm?.removeView(box) } catch (_: Throwable) {} }
+            })
+            val lp = WindowManager.LayoutParams(
+                dp(270), ViewGroup.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                PixelFormat.TRANSLUCENT
+            ).apply { gravity = Gravity.CENTER }
+            wm?.addView(box, lp)
+        } catch (_: Throwable) {}
     }
 
     private fun toastCalc() {
