@@ -81,6 +81,21 @@ object ShizukuHelper {
         return out.ifBlank { "timeout(${timeoutSec}s)" }
     }
 
+    /** تسخين: يبدأ ربط الخدمة مبكرًا — يجعل أول أمر حقيقي سريعًا */
+    fun warmUp() {
+        try {
+            if (!granted()) return
+            if (warmedUp) return
+            val args = Shizuku.UserServiceArgs(
+                ComponentName(BuildConfigHolder.PKG, CmdService::class.java.name)
+            ).daemon(true).tag("zoro-cmd").version(2).processNameSuffix("cmd")
+            Shizuku.bindUserService(args, object : ServiceConnection {
+                override fun onServiceConnected(n: ComponentName?, b: IBinder?) { warmedUp = true }
+                override fun onServiceDisconnected(n: ComponentName?) {}
+            })
+        } catch (_: Throwable) {}
+    }
+
     suspend fun exec(ctx: Context, cmd: String): String = withContext(Dispatchers.IO) {
         execShell(cmd)
     }
