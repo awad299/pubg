@@ -56,9 +56,33 @@ class AimAssistService : AccessibilityService() {
             while (running) {
                 try {
                     if (Shared.gameVisible && Shared.accCaptureActive) shoot()      // رادار داخل اللعبة فقط
-                    if (Shared.aimEnabled && Shared.gameVisible) step()
+                    if (Shared.ghostMode.not() && Shared.aimEnabled && Shared.gameVisible) step()  // اللمس فقط في الوضع العادي
+                    if (Shared.vibAlert && Shared.gameVisible) proximityAlert()
                     SystemClock.sleep(14L)
                 } catch (_: Throwable) { }
+            }
+        }
+
+        /** إنذار اهتزاز لطيف عند دخول هدف في دائرة الخطر (بديل اللمس الآمن 100%) */
+        private fun proximityAlert() {
+            val now = System.currentTimeMillis()
+            if (now - Shared.lastVibMs < 2500) return   // بلا إزعاج متكرر
+            val near = Shared.targets.value.minByOrNull {
+                val dx = it.cx - 0.5f; val dy = it.cy - 0.5f
+                dx*dx + dy*dy
+            } ?: return
+            val d = kotlin.math.sqrt(
+                (near.cx - 0.5f)*(near.cx - 0.5f) + (near.cy - 0.5f)*(near.cy - 0.5f)
+            )
+            if (d < 0.18f && near.h > 0.03f) {   // هدف حقيقي قريب من الكروس هير
+                Shared.lastVibMs = now
+                try {
+                    val v = getSystemService(VIBRATOR_SERVICE) as android.os.Vibrator
+                    if (android.os.Build.VERSION.SDK_INT >= 26)
+                        v.vibrate(android.os.VibrationEffect.createOneShot(120,
+                            android.os.VibrationEffect.DEFAULT_AMPLITUDE))
+                    else @Suppress("DEPRECATION") v.vibrate(120)
+                } catch (_: Throwable) {}
             }
         }
 

@@ -30,6 +30,13 @@ object Shared {
     val raw: StateFlow<List<Target>> = _raw
     fun publishRaw(t: List<Target>) { _raw.value = t }
 
+    /** وضع الشبح: أقصى أمان — بلا لمس اصطناعي إطلاقًا (ESP بصري فقط + إنذار) */
+    var ghostMode = true
+
+    /** إنذار اهتزاز عند اقتراب هدف من مركز الشاشة (بصمة صفر على الشبكة) */
+    var vibAlert = true
+    var lastVibMs = 0L
+
     /** وضع التشخيص البصري: يعرض كل ما "يراه" المحرك قبل الفلاتر */
     var debugMode = false
 
