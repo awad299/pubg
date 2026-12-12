@@ -1,0 +1,26 @@
+# Offsets Config — نموذج
+# تُحدّث مع كل تحديث للعبة (هنا تُربح المعركة التجارية)
+game_pkg: com.tencent.ig
+game_version: "3.8.0"
+
+libUE4_offsets:
+  GNames:        0x78a0af8
+  GEngine:       0xda686f0      # UEngine
+  GUObject:      0xd741460
+  GetActorArray: 0x99ca838
+  PostRender:    0x98d8e98      # نقطة الرسم داخل حلقة اللعبة
+  K2_DrawLine:   0x9ea604c
+  K2_DrawText:   0x9ea62dc
+  Canvas_Map:    0xd4df49c
+  ProcessEvent:  0x7b036bc
+
+features:
+  esp_boxes: true
+  esp_lines: true
+  esp_health: true
+  aim_assist: false
+  menu_key: "toggle_volume_up"
+
+license:
+  provider: firebase_rt          # مثل ShieldX: مفاتيح من Realtime DB
+  trial_hours: 72
