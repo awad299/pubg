@@ -81,7 +81,7 @@ private class OverlayView(context: Context) : View(context) {
         style = Paint.Style.STROKE; strokeWidth = 4f; color = Color.rgb(0xFF, 0xE2, 0x59)
     }
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE; strokeWidth = 3f; color = Color.rgb(0xFF, 0xD7, 0x00)
+        style = Paint.Style.FILL; color = Color.argb(220, 0xFF, 0xD7, 0x00)
     }
 
     /** هيكل عظمي تناسبي داخل صندوق الهدف (نموذج بشري قياسي) */
@@ -128,7 +128,7 @@ private class OverlayView(context: Context) : View(context) {
             if (Shared.debugMode) {
                 val W = width.toFloat(); val H = height.toFloat()
                 for (r in Shared.raw.value) {
-                    canvas.drawCircle(r.cx * W, r.cy * H, 9f, dotPaint)
+                    canvas.drawCircle(r.cx * W, r.cy * H, 14f, dotPaint)
                 }
             }
         } catch (_: Throwable) { }
