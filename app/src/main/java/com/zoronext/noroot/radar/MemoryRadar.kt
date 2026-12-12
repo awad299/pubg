@@ -43,7 +43,7 @@ object MemoryRadar {
     /** ترحيل عناوين bootstrap إلى المخزن الداخلي */
     fun syncBootstrap() {
         try {
-            Shared.worldPtr = Shared.worldPtr  // placeholder
+
             // من RadarManager.gNamesHint + GetRegion
             libBase = (RadarManager.bootstrapScan()["libUE4_start_lo32"] ?: 0L).toLong() shl 32
             gNames  = RadarManager.gNamesHint

@@ -278,12 +278,12 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refreshStatus()
-        // 🔥 تسخين Shizuku — فقط عند الحاجة الأولى (لا يكرر عند كل فتح)
-        if (!com.zoronext.noroot.perf.ShizukuHelper.isWarmed()
-            && com.zoronext.noroot.perf.ShizukuHelper.available()
-            && com.zoronext.noroot.perf.ShizukuHelper.granted()) {
-            Thread { com.zoronext.noroot.perf.ShizukuHelper.warmUp() }.start()
-        }
+        // 🔥 تسخين Shizuku عند فتح التطبيق — يبدأ ربط الخدمة في الخلفية مبكرًا
+        // (النسخة v5.6: يبدأ حتى قبل أن يطلب المستخدم شيئًا — يحفظ وقت الاستجابة)
+        Thread {
+            try { com.zoronext.noroot.perf.ShizukuHelper.warmUp() } catch (_: Throwable) {}
+        }.start()
+
         // تشغيل ذاتي: إذا التصاريح ممنوحة من جلسة سابقة، شغّل كل شيء بلا ضغطة
         if (Settings.canDrawOverlays(this) && isAccOn()) {
             FloatingMenuService.start(this)
