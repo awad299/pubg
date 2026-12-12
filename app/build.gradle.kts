@@ -20,8 +20,8 @@ android {
         applicationId = "com.zoronext.noroot"
         minSdk = 26
         targetSdk = 34
-        versionCode = 21
-        versionName = "3.5-ghost"
+        versionCode = 22
+        versionName = "4.0-native"
     }
 
     buildTypes {
@@ -38,6 +38,13 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { viewBinding = true; aidl = true }
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+    ndkVersion = "26.3.11579264"
 }
 
 dependencies {

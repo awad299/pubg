@@ -1,0 +1,65 @@
+package com.zoronext.noroot.radar
+
+import com.zoronext.noroot.App
+import android.content.Context
+
+/**
+ * مدير اتصال الرادار النشط — يربط native scanner بالرسم المباشر.
+ *
+ * الحالة الفعلية بعد بحثي:
+ *  - قراءة procfs عبر shell-UID ممكنة فقط إذا اللعبة مملوكة لنفس الـUID (متطلب المنصة)
+ *  - الحل العملي الحقيقي على غير المروت: أداة سطر أوامر بمستوى shell (Shizuku)
+ *    تنفذ process_vm_readv — وكل هذا موجود أصلًا في app عملية واحدة.
+ *
+ * الهدف القادم: تخزين خريطة actors من native ثم تحويلها إلى ESP فوري.
+ */
+object RadarManager {
+    @Volatile var attachedPid: Int = 0
+    @Volatile var lastScanOk: Boolean = false
+    @Volatile var gNamesHint: Long = 0
+    @Volatile var lastUpdateMs: Long = 0
+
+    fun findPidsMatching(ctx: Context, fragment: String): List<Int> {
+        val out = mutableListOf<Int>()
+        try {
+            val dir = java.io.File("/proc")
+            for (d in dir.listFiles()?.filter { it.name.all(Char::isDigit) } ?: emptyList()) {
+                try {
+                    val cmdline = java.io.File(d, "cmdline").readBytes()
+                        .toString(Charsets.UTF_8).trim('\u0000')
+                    if (cmdline.contains(fragment, true)) out.add(d.name.toInt())
+                } catch (_: Throwable) {}
+            }
+        } catch (_: Throwable) {}
+        return out
+    }
+
+    fun attachPubg(): Boolean {
+        val pids = findPidsMatching(App.instance, "com.tencent.ig")
+            .ifEmpty { findPidsMatching(App.instance, "com.pubg") }
+            .ifEmpty { findPidsMatching(App.instance, "com.vng.pubgmobile") }
+        if (pids.isEmpty()) return false
+        attachedPid = pids.first()
+        return true
+    }
+
+    /** التنفيذ الأول: يقرأ العناوين الأساسية عند إمكانية الوصول */
+    fun bootstrapScan(pattern: String? = null): Map<String, Long> {
+        if (attachedPid == 0) attachPubg()
+        if (attachedPid == 0) return emptyMap()
+        return try {
+            NativeScanner.scan(attachedPid, pattern) ?: emptyMap()
+        } catch (t: Throwable) {
+            emptyMap()
+        }.also {
+            lastUpdateMs = System.currentTimeMillis()
+            lastScanOk = it.isNotEmpty()
+            gNamesHint = it["FName_none_hint"] ?: 0L
+        }
+    }
+
+    /** قراءة خام — للاستخدام في حلقات الرادار الفورية (المرحلة القادمة) */
+    fun readChunk(addr: Long, len: Int): ByteArray? =
+        try { NativeScanner.readMemory(attachedPid, addr, len) }
+        catch (_: Throwable) { null }
+}
