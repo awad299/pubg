@@ -32,6 +32,7 @@ object Shared {
     var aimStrength = 0.55f  // 0..1 : سرعة التصحيح
     var detectorFps = 15     // معدل تحليل الشاشة
     var maxYTargets = 6      // اقصى عدد اهداف
+    var sensHigh    = false  // حساسية عالية: التقاط أهداف أصغر/أبعد
 
     /** نطاقات HSV الخاصة بلون زي/شعار الخصم على جهازك (تُعاير من الإعدادات) */
     var hueLow  = 340f

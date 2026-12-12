@@ -29,6 +29,7 @@ class FloatingMenuService : android.app.Service() {
     private var wm: WindowManager? = null
     private var bubble: LinearLayout? = null
     private var panel: LinearLayout? = null
+    private var uiHandler: android.os.Handler? = null
 
     override fun onBind(intent: Intent?) = null
 
@@ -72,9 +73,14 @@ class FloatingMenuService : android.app.Service() {
                     downRawX = ev.rawX; downRawY = ev.rawY; moved = false; true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val nx = downX + (ev.rawX - downRawX); val ny = downY + (ev.rawY - downRawY)
+                    val nx = (downX + (ev.rawX - downRawX)).toInt()
+                    val ny = (downY + (ev.rawY - downRawY)).toInt()
                     if (Math.abs(ev.rawX - downRawX) > 8 || Math.abs(ev.rawY - downRawY) > 8) moved = true
-                    blp.x = nx.toInt(); blp.y = ny.toInt(); true
+                    try {
+                        blp.x = nx; blp.y = ny
+                        wm!!.updateViewLayout(b, blp)   // ← الإصلاح: تطبيق الموضع فورًا
+                    } catch (_: Throwable) {}
+                    true
                 }
                 MotionEvent.ACTION_UP -> {
                     if (!moved) togglePanel(dp)
@@ -113,6 +119,43 @@ class FloatingMenuService : android.app.Service() {
         }
 
         title("⚙️ ZORO NOROOT")
+
+        // عدّاد مباشر: كم هدف يشوفه الرادار الآن
+        val counter = TextView(this).apply {
+            text = "🎯 الأهداف المكتشفة: 0"
+            setTextColor(Color.parseColor("#39FF8A")); textSize = 13f
+        }
+        p.addView(counter)
+        val h = android.os.Handler(android.os.Looper.getMainLooper()); uiHandler = h
+        val tick = object : Runnable {
+            override fun run() {
+                try {
+                    val n = Shared.targets.value.size
+                    counter.text = if (n > 0) "🎯 أهداف: $n" else "🎯 لا أهداف… جرّب معايرة"
+                } catch (_: Throwable) {}
+                h.postDelayed(this, 300)
+            }
+        }
+        h.post(tick)
+
+        title("🎨 بروفايلات الكشف الجاهزة")
+        btn("🔴 علامة العدو (الحمراء)", {
+            Shared.hueLow = 330f; Shared.hueHigh = 25f
+            Shared.satMin = 0.22f; Shared.valMin = 0.30f
+            toastCalc()
+        })
+        btn("🟠 البرتقالي/الأصفر", {
+            Shared.hueLow = 20f; Shared.hueHigh = 60f
+            Shared.satMin = 0.30f; Shared.valMin = 0.35f
+            toastCalc()
+        })
+        btn("🔵 الأزرق/السماوي", {
+            Shared.hueLow = 180f; Shared.hueHigh = 250f
+            Shared.satMin = 0.30f; Shared.valMin = 0.35f
+            toastCalc()
+        })
+        sw("حساسية عالية (أهداف أبعد)", { Shared.sensHigh }, { Shared.sensHigh = it })
+
         sw("ESP صناديق", { Shared.espBoxes }, { Shared.espBoxes = it; refreshEsp() })
         sw("خطوط تصويب", { Shared.espLines }, { Shared.espLines = it; refreshEsp() })
         sw("معلومات الهدف", { Shared.espInfo }, { Shared.espInfo = it; refreshEsp() })
@@ -140,6 +183,10 @@ class FloatingMenuService : android.app.Service() {
         panel = p
     }
 
+    private fun toastCalc() {
+        android.widget.Toast.makeText(this, "تم تغيير بروفايل الكشف ✅", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
     private fun refreshEsp() {
         val ctx = App.instance
         if (Shared.espBoxes || Shared.espLines || Shared.espInfo) EspOverlayService.start(ctx)
@@ -160,6 +207,7 @@ class FloatingMenuService : android.app.Service() {
     }
 
     override fun onDestroy() {
+        uiHandler?.removeCallbacksAndMessages(null); uiHandler = null
         try { wm?.removeViewImmediate(bubble) } catch (_: Throwable) {}
         try { wm?.removeViewImmediate(panel) } catch (_: Throwable) {}
         super.onDestroy()

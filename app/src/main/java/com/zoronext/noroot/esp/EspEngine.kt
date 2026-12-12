@@ -109,11 +109,14 @@ object EspEngine {
     }
 
     private fun isValid(countPx: Int, w: Float, h: Float): Boolean {
-        if (countPx < 30) return false                    // نقاط ضوضاء
-        if (w < 0.01f || h < 0.02f) return false          // صغيرة
+        val minPx = if (Shared.sensHigh) 8 else 14
+        val minW  = if (Shared.sensHigh) 0.006f else 0.012f
+        if (countPx < minPx) return false                 // نقاط ضوضاء
+        if (w < minW || h < 0.018f) return false          // صغيرة
         if (w > 0.45f || h > 0.9f) return false           // كبيرة = خلفية ملونة
         val ar = w / max(h, 0.001f)
-        return ar in 0.25f..3.5f                          // جسم قائم تقريبًا
+        val loAr = if (Shared.sensHigh) 0.15f else 0.25f
+        return ar in loAr..4.0f                           // جسم قائم تقريبًا
     }
 
     /** تنعيم + مطابقة أقرب هدف من الإطار السابق */
