@@ -158,6 +158,7 @@ class FloatingMenuService : android.app.Service() {
         sw("رادار ذاتي (بلا معايرة)", { Shared.autoMode }, { Shared.autoMode = it; Shared.saveProfile(this) })
         sw("الهيكل العظمي 🦴", { Shared.skeleton }, { Shared.skeleton = it; Shared.saveProfile(this) })
         sw("📷 الالتقاط التلقائي", { Shared.accCaptureActive }, { Shared.accCaptureActive = it; Shared.saveProfile(this) })
+        sw("🟡 Debug: عيون المحرك الخام", { Shared.debugMode }, { Shared.debugMode = it })
 
         title("🔍 مدى الكشف")
         btn("دقة العدو: ${Shared.analysisRes}px (اضغط للتبديل)", {

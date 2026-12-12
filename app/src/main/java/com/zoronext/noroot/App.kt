@@ -24,6 +24,14 @@ object Shared {
 
     fun publish(t: List<Target>) { _targets.value = t }
 
+    /** نقاط خام قبل الفلترة — لوضع Debug البصري */
+    private val _raw = MutableStateFlow<List<Target>>(emptyList())
+    val raw: StateFlow<List<Target>> = _raw
+    fun publishRaw(t: List<Target>) { _raw.value = t }
+
+    /** وضع التشخيص البصري: يعرض كل ما "يراه" المحرك قبل الفلاتر */
+    var debugMode = false
+
     /* ---------- الإعدادات ---------- */
     var espBoxes    = true   // صناديق على الأعداء
     var espLines    = true   // خط من مركز الشاشة للهدف

@@ -80,6 +80,9 @@ private class OverlayView(context: Context) : View(context) {
     private val headPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeWidth = 4f; color = Color.rgb(0xFF, 0xE2, 0x59)
     }
+    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeWidth = 3f; color = Color.rgb(0xFF, 0xD7, 0x00)
+    }
 
     /** هيكل عظمي تناسبي داخل صندوق الهدف (نموذج بشري قياسي) */
     private fun drawSkeleton(c: Canvas, x: Float, y: Float, w: Float, h: Float) {
@@ -121,7 +124,14 @@ private class OverlayView(context: Context) : View(context) {
         super.onDraw(canvas)
         try {
             drawAll(canvas)
-        } catch (_: Throwable) { /* لا نسمح بانهيار الرسم */ }
+            // نقاط Debug: كل ما يراه المحرك خامًا (دوائر صفراء صغيرة)
+            if (Shared.debugMode) {
+                val W = width.toFloat(); val H = height.toFloat()
+                for (r in Shared.raw.value) {
+                    canvas.drawCircle(r.cx * W, r.cy * H, 9f, dotPaint)
+                }
+            }
+        } catch (_: Throwable) { }
     }
 
     private fun drawAll(canvas: Canvas) {

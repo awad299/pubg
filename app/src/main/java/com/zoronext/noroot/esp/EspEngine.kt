@@ -77,18 +77,30 @@ object EspEngine {
                 val h = (maxY - minY + 1).toFloat() / smallH
                 val cx = (minX + maxX) / 2f / smallW
                 val cy = (minY + maxY) / 2f / smallH
-                if (shapeOk(cnt, strong, skin, w, h, cx, cy) && contrastOk(px, minX, minY, maxX, maxY)) {
+                if (contrastOk(px, minX, minY, maxX, maxY)) {
                     val sc = min(1f, (strong / (w * smallW * h * smallH)).coerceIn(0f, 1f))
-                    raw.add(floatArrayOf(cx, cy, w, h, sc))
+                    raw.add(floatArrayOf(cx, cy, w, h, sc, strong.toFloat(), skin.toFloat(), cnt.toFloat()))
                 }
             }
             idx++
         }
 
-        val picked = raw.sortedByDescending { it[4] }
-            // أولوية لأهداف مركز الشاشة (أين يُوجد الأعداء فعلاً وليس أيقونات HUD)
+        // 1) الكتل الخام (كل الكتل بعد فحص التباين)
+        val rawAll = raw
+
+        // 2) الفلترة الشكلية النهائية (بالبيانات الحقيقية لكل كتلة)
+        val picked = rawAll
+            .filter { shapeOk(it[7].toInt(), it[5].toInt(), it[6].toInt(), it[2], it[3], it[0], it[1]) }
             .sortedByDescending { it[4] * centerWeight(it[0], it[1]) }
             .take(Shared.maxYTargets).toMutableList()
+
+        // وضع Debug: انشر كل المرشحين الخام للرسم كنقاط صفراء
+        if (Shared.debugMode) {
+            Shared.publishRaw(rawAll.take(24).map {
+                Target(it[0], it[1], it[2], it[3], it[4])
+            })
+        } else Shared.publishRaw(emptyList())
+
         return track(picked)
     }
 
@@ -188,8 +200,8 @@ object EspEngine {
                 (r8 - g8) >= 12 && (mx - mn) >= 12
             ) flag = 2
 
-            // تلقائي: بكسل غريب عن الخلفية بشدة + تشبّع/تباين معقول
-            if (auto && flag == 0 && bgDiff(x, y, r8, g8, b8) > 0.35f && s > 0.08f && v > 0.15f) flag = 4
+            // تلقائي: بكسل غريب عن الخلفية — عتبات مخففة للبوتات الرمادية/المعدنية
+            if (auto && flag == 0 && bgDiff(x, y, r8, g8, b8) > 0.28f && s > 0.05f && v > 0.12f) flag = 4
 
             out[i] = flag.toByte()
         }
@@ -223,44 +235,37 @@ object EspEngine {
     }
 
     private fun shapeOk(countPx: Int, strong: Int, skin: Int, w: Float, h: Float, cx: Float, cy: Float): Boolean {
-        val rel = 0.00010f * smallW * smallH
-        val minPx = (if (Shared.sensHigh) rel * 0.5f else rel).toInt().coerceAtLeast(5)
+        val rel = 0.00018f * smallW * smallH
+        val minPx = (if (Shared.sensHigh) rel * 0.4f else rel).toInt().coerceAtLeast(4)
         if (countPx < minPx) return false
         if (strong == 0) return false
-        val needStrong = if (Shared.sensHigh) 2 else 4
-        if (strong < needStrong && countPx < minPx * 3) return false
-        val minW = if (Shared.sensHigh) 0.003f else 0.006f
-        if (w < minW || h < 0.008f) return false
-        if (w > 0.45f || h > 0.9f) return false
-        val ar = w / max(h, 0.001f)
-        val loAr = if (Shared.sensHigh) 0.10f else 0.18f
-        if (ar !in loAr..4.5f) return false
+        val minW = if (Shared.sensHigh) 0.0025f else 0.005f
+        if (w < minW || h < 0.010f) return false
+        if (w > 0.40f || h > 0.85f) return false
 
-        // ═══ 1) فلتر «هذه أنا»: شخصيتك كبيرة دائمًا أسفل المنتصف ═══
-        // (أي جسم كبير بارتفاع >30% أسفل الشاشة = ذراعك/جسدك)
+        val tallness = h / max(w, 0.001f)   // البشر الواقفون: أطول من عرضهم
+
+        // ═══ 1) فلتر «هذه أنا» ═══
         if (h > 0.30f && cy > 0.58f) return false
         if (h > 0.22f && cy > 0.70f) return false
 
-        // ═══ 2) فلتر HUD الموسّع (من فيديوك) ═══
-        if (cy < 0.10f) return false                              // بوصلة/أرقام عليا
-        if (cy < 0.15f && (cx < 0.30f || cx > 0.70f)) return false // زوايا عليا
-        if (cx > 0.85f && cy < 0.80f) return false                // العمود الأيمن كاملًا
-        if (cx < 0.13f && cy > 0.38f) return false                // أيقونات السلاح اليسرى
-        if (cy > 0.80f) return false                              // الشريط السفلي كاملًا
-        if (cx > 0.70f && cy < 0.22f) return false                // الخريطة المصغرة
+        // ═══ 2) فلتر HUD ═══
+        if (cy < 0.10f) return false
+        if (cy < 0.15f && (cx < 0.30f || cx > 0.70f)) return false
+        if (cx > 0.85f && cy < 0.80f) return false
+        if (cx < 0.13f && cy > 0.38f) return false
+        if (cy > 0.80f) return false
+        if (cx > 0.70f && cy < 0.22f) return false
 
-        // ═══ 3) اشتراط بشري متكيف: يقتل الألواح/الحاويات ولا يقتل البعيد ═══
-        // البوت البعيد وجهه صغير جدا (2-4 بكسل) — نطلب نسبة فقط عند الأجسام الكبيرة
-        val skinRatio = skin.toFloat() / countPx
-        if (countPx > 140) {
-            // أجسام كبيرة/متوسطة: نسبة بشرة حقيقية
-            if (skinRatio < 0.06f) return false
+        // ═══ 3) القرار الشكلي: قاعدة الإنسان الواقف ═══
+        return if (tallness >= 1.15f) {
+            // عمودي = إنسان واقف على الأرجح (بوت فضي/لاعب) — البشرة غير مطلوبة!
+            // نطلب فقط بكسلات قوية قليلة لإثبات أنه شيء منفصل
+            strong >= 2
         } else {
-            // أجسام صغيرة/بعيدة: أكتفى من بكسلات بشرة قليلة
-            if (skin < 2) return false
+            // عرضي/مربع: امنحه فقط إذا فيه دليل بشري واضح (لاعب maximum/crouch)
+            skin >= 6
         }
-
-        return true
     }
 
     /** تنعيم + مطابقة أقرب هدف سابق — إعدادات ضد الوميض */
