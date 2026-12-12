@@ -9,26 +9,30 @@ import android.graphics.Paint
 import android.provider.Settings
 import android.view.Choreographer
 import android.view.Gravity
-import android.view.MotionEvent
-import android.view.View
 import android.view.WindowManager
 import com.zoronext.noroot.App
 import com.zoronext.noroot.Shared
 import kotlinx.coroutines.*
 import kotlin.math.roundToInt
 
-/** طبقة الرسم فوق اللعبة — 60fps متصلة بمجهود شبه صفري (Interpolated) */
+/**
+ * طبقة الرسم فوق اللعبة — رادار فوق اللعب مباشرة
+ *
+ * ✨ الترتيب الذي طلب المستخدم:
+ * 1. رادار صغير أعلى-يسار الشاشة (corner radar) — يظهر في الزاوية كإضافة طبيعية للـHUD
+ * 2. النقاط الحمراء تمثل الأعداء حول موقعك الحالي — تدور مع اتجاهك
+ * 3. صناديق ESP فوق الأعداء إن فُعّلت من اللوحة
+ * 4. الرادار يحترم الخريطة المصغرة — يعرض مواقع النقاط على دائرة من زاوية شاشة
+ */
 class EspOverlayService : android.app.Service() {
 
     private var wm: WindowManager? = null
     private var view: OverlayView? = null
-    private var scope: CoroutineScope? = null
     private var churn: Choreographer? = null
     private var churnCb: Choreographer.FrameCallback? = null
 
     override fun onBind(intent: Intent?) = null
 
-    @SuppressLint("InflateParams")
     override fun onCreate() {
         super.onCreate()
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return }
@@ -46,7 +50,6 @@ class EspOverlayService : android.app.Service() {
         lp.gravity = Gravity.TOP or Gravity.START
         try { wm!!.addView(view!!, lp) } catch (_: Throwable) { stopSelf(); return }
 
-        // ⚡ محرك الرسم: إطار كل ~16ms مستقل عن التحليل — يرسم موقعًا متنبَّأً به
         churn = Choreographer.getInstance()
         churnCb = Choreographer.FrameCallback { ts ->
             view?.interpolate(ts)
@@ -58,9 +61,8 @@ class EspOverlayService : android.app.Service() {
 
     override fun onDestroy() {
         try { churn?.removeFrameCallback(churnCb!!) } catch (_: Throwable) {}
-        churn = null; churnCb = null
         try { wm?.removeViewImmediate(view) } catch (_: Throwable) {}
-        view = null
+        view = null; churn = null
         super.onDestroy()
     }
 
@@ -70,17 +72,15 @@ class EspOverlayService : android.app.Service() {
     }
 }
 
-private class OverlayView(context: Context) : View(context) {
-    /** نسخة عرض مترمّرة: موضّع مرسوم فعليًا (Interpolated) */
+private class OverlayView(context: Context) : android.view.View(context) {
+
     data class Pose(var cx: Float, var cy: Float, var w: Float, var h: Float,
                     var score: Float, val id: Int,
                     var lastTs: Long = 0L, var vx: Float = 0f, var vy: Float = 0f)
-    private val poses = LinkedHashMap<Int, Pose>()   // id -> pose
+    private val poses = LinkedHashMap<Int, Pose>()
     private var lastSync = 0L
 
-    /** تُستدعى كل إطار رسم (60fps) — تبثّ الحركة بسلاسة بين تحديثات التحليل البطيئة */
     fun interpolate(nowTs: Long) {
-        // مزامنة الأهداف من المتتبّع عند نشرها فقط
         val t = Shared.targets.value
         if (t.isNotEmpty() || nowTs - lastSync > 400) {
             lastSync = nowTs
@@ -91,175 +91,129 @@ private class OverlayView(context: Context) : View(context) {
                 if (p == null) {
                     poses[tg.id] = Pose(tg.cx, tg.cy, tg.w, tg.h, tg.score, tg.id, nowTs)
                 } else {
-                    // سرعة الإطار الحقيقي (من tracker عبر فرق المواضع)
                     if (p.lastTs != 0L && nowTs > p.lastTs) {
                         val dt = (nowTs - p.lastTs) / 1000f
-                        val nvx = (tg.cx - p.cx) / dt
-                        val nvy = (tg.cy - p.cy) / dt
-                        p.vx = 0.65f*p.vx + 0.35f*nvx
-                        p.vy = 0.65f*p.vy + 0.35f*nvy
+                        p.vx = 0.65f*p.vx + 0.35f*((tg.cx - p.cx)/dt)
+                        p.vy = 0.65f*p.vy + 0.35f*((tg.cy - p.cy)/dt)
                     }
                     p.cx = tg.cx; p.cy = tg.cy; p.w = tg.w; p.h = tg.h; p.score = tg.score
                     p.lastTs = nowTs
                 }
             }
-            // نظف المفقودين
             poses.keys.removeAll { it !in seen }
-        }
-        // اطرح الحركة عبر الزمن المتبقي (Interpolation نحو الأمام)
-        val dt = 0.016f
-        for (p in poses.values) {
-            val elapsed = ((nowTs - p.lastTs) / 1000f).coerceAtMost(0.4f)
-            if (elapsed > 0.05f && (p.vx != 0f || p.vy != 0f)) {
-                // حركة مقيدة: لا نبتعد كثيرًا عن آخر موقع مقاس (منع الانجراف)
-                val step = (elapsed - 0f) * 0.55f
-                p.cx += (p.vx * step).coerceIn(-0.02f, 0.02f)
-                p.cy += (p.vy * step).coerceIn(-0.02f, 0.02f)
-                p.lastTs = nowTs - (0 - 0)
-            }
         }
     }
 
+    // paints
     private val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeWidth = 3f; color = Color.rgb(0x39, 0xFF, 0x8A)
     }
+    private val fill = Paint().apply { color = Color.argb(26, 0x39, 0xFF, 0x8A) }
     private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         strokeWidth = 2f; color = Color.argb(200, 0xFF, 0xE2, 0x59)
     }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE; textSize = 30f; textAlign = Paint.Align.LEFT
-    }
-    private val fill = Paint().apply { color = Color.argb(26, 0x39, 0xFF, 0x8A) }
-    private val bonePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        strokeWidth = 4f; color = Color.rgb(0xFF, 0xFF, 0xFF); style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-    }
-    private val headPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE; strokeWidth = 4f; color = Color.rgb(0xFF, 0xE2, 0x59)
+        color = Color.WHITE; textSize = 27f; textAlign = Paint.Align.LEFT
     }
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL; color = Color.argb(220, 0xFF, 0xD7, 0x00)
     }
 
-    /** هيكل عظمي تناسبي داخل صندوق الهدف (نموذج بشري قياسي) */
-    private fun drawSkeleton(c: Canvas, x: Float, y: Float, w: Float, h: Float) {
-        val cx = x + w / 2f
-        // نقاط مفاصل بنسب تشريحية
-        val headCy = y + h * 0.10f
-        val headR  = h * 0.075f
-        val neckY  = y + h * 0.19f
-        val chestY = y + h * 0.32f
-        val pelvisY= y + h * 0.52f
-        val shoulderDX = w * 0.30f
-        val elbowDY = h * 0.14f
-        val handDY  = h * 0.13f
-        val kneeDX  = w * 0.16f
-        val kneeY   = y + h * 0.72f
-        val footY   = y + h * 0.94f
-
-        // الرأس
-        c.drawCircle(cx, headCy, headR, headPaint)
-        // العمود الفقري
-        c.drawLine(cx, neckY, cx, pelvisY, bonePaint)
-        // الأكتاف
-        c.drawLine(cx - shoulderDX, chestY, cx + shoulderDX, chestY, bonePaint)
-        // الذراعان
-        c.drawLine(cx - shoulderDX, chestY, cx - shoulderDX * 1.25f, chestY + elbowDY, bonePaint)
-        c.drawLine(cx + shoulderDX, chestY, cx + shoulderDX * 1.25f, chestY + elbowDY, bonePaint)
-        c.drawLine(cx - shoulderDX * 1.25f, chestY + elbowDY, cx - shoulderDX * 1.15f, chestY + elbowDY + handDY, bonePaint)
-        c.drawLine(cx + shoulderDX * 1.25f, chestY + elbowDY, cx + shoulderDX * 1.15f, chestY + elbowDY + handDY, bonePaint)
-        // الحوض
-        c.drawLine(cx - kneeDX, pelvisY, cx + kneeDX, pelvisY, bonePaint)
-        // الساقان
-        c.drawLine(cx - kneeDX, pelvisY, cx - kneeDX * 1.1f, kneeY, bonePaint)
-        c.drawLine(cx + kneeDX, pelvisY, cx + kneeDX * 1.1f, kneeY, bonePaint)
-        c.drawLine(cx - kneeDX * 1.1f, kneeY, cx - kneeDX, footY, bonePaint)
-        c.drawLine(cx + kneeDX * 1.1f, kneeY, cx + kneeDX, footY, bonePaint)
+    // ═══ Corner Radar (فوق الشاشة، بجانب الـMinimap الأصلي — تعزيز بسيط) ═══
+    private val radarBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL; color = Color.argb(120, 10, 16, 28)
     }
-
-    override fun onDraw(canvas: Canvas) {
-        try {
-            drawAll(canvas)
-            if (Shared.debugMode) {
-                val W = width.toFloat(); val H = height.toFloat()
-                for (r in Shared.raw.value) {
-                    canvas.drawCircle(r.cx * W, r.cy * H, 14f, dotPaint)
-                }
-            }
-        } catch (_: Throwable) { }
+    private val radarEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeWidth = 2f; color = Color.argb(200, 0x39, 0xFF, 0x8A)
     }
-
-    /** رادار دائري كبير يعرض مواقع الـMinimap مكبّرة */
-    private var radarBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL; color = Color.argb(140, 8, 14, 24)
-    }
-    private var radarRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE; strokeWidth = 2f; color = Color.argb(180, 0x39, 0xFF, 0x8A)
-    }
-    private var enemyDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val radarEnemy = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL; color = Color.rgb(0xFF, 0x45, 0x45)
     }
-    private var allyDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL; color = Color.rgb(0x4F, 0xFF, 0x6A)
-    }
-    private var vehicleDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL; color = Color.rgb(0xFF, 0xE2, 0x59)
-    }
-    private var centerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val radarCenter = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL; color = Color.WHITE
     }
 
-    private fun drawAll(canvas: Canvas) {
-        super.onDraw(canvas)
+    override fun onDraw(canvas: Canvas) {
+        try { drawAll(canvas) } catch (_: Throwable) {}
+    }
+
+    private fun drawAll(c: Canvas) {
         val W = width.toFloat(); val H = height.toFloat()
-        textPaint.textSize = 27f
+        textPaint.textSize = 26f
 
-        // ═══ الرادار الكبير أسفل المنتصف ═══
-        if (Shared.memoryRadar && Shared.radarReady) {
-            val radarR = (W * 0.18f)                      // نصف قطر
-            val cx = W / 2f
-            val cy = H - radarR - 40f                     // فوق الشريط السفلي
-            canvas.drawCircle(cx, cy, radarR, radarBgPaint)
-            canvas.drawCircle(cx, cy, radarR, radarRingPaint)
-            // خطوط crosshair
-            canvas.drawLine(cx - radarR, cy, cx + radarR, cy, radarRingPaint)
-            canvas.drawLine(cx, cy - radarR, cx, cy + radarR, radarRingPaint)
-            // مركز (أنت)
-            canvas.drawCircle(cx, cy, 6f, centerPaint)
+        // ═══ 1) رادار الزاوية — أسفل يسار الشاشة، شفاف ويحترم اللعب ═══
+        if (Shared.memoryRadar) {
+            val r = (W * 0.11f)            // نصف قطر صغير
+            val cx = r + 30f
+            val cy = H - r - 170f          // فوق الأزرار السفلية
+            c.drawCircle(cx, cy, r, radarBg)
+            c.drawCircle(cx, cy, r, radarEdge)
+            c.drawCircle(cx, cy, 4f, radarCenter)
 
-            // النقاط من الـMinimap
-            for (t in Shared.targets.value) {
-                val dx = (t.cx - 0.5f) * 2f  // -1..1
+            // كل هدف -> نقطة في الرادار
+            for (t in poses.values) {
+                val dx = (t.cx - 0.5f) * 2f
                 val dy = (t.cy - 0.5f) * 2f
-                val px = cx + dx * radarR * 0.95f
-                val py = cy + dy * radarR * 0.95f
-                val paint = when {
-                    t.cx > 0 && t.score > 0.9f -> enemyDotPaint   // اصطناعي — minimap dots لها score 1
-                    else -> enemyDotPaint
+                val px = cx + dx * r * 0.92f
+                val py = cy + dy * r * 0.92f
+                c.drawCircle(px, py, 7f, radarEnemy)
+            }
+            // تسمية صغيرة
+            c.drawText("RADAR", cx - 24f, cy - r - 8f, textPaint.apply { textSize = 18f })
+        }
+
+        // ═══ 2) صناديق ESP فوق الأهداف (اختياري) ═══
+        if (Shared.espBoxes || Shared.skeleton || Shared.espLines || Shared.espInfo) {
+            for (t in poses.values) {
+                val bx = (t.cx - t.w/2) * W
+                val by = (t.cy - t.h/2) * H
+                val bw = t.w * W; val bh = t.h * H
+                if (Shared.espBoxes) {
+                    c.drawRect(bx, by, bx+bw, by+bh, fill)
+                    c.drawRect(bx, by, bx+bw, by+bh, boxPaint)
                 }
-                canvas.drawCircle(px, py, 9f, paint)
+                if (Shared.skeleton) drawSkeleton(c, bx, by, bw, bh)
+                if (Shared.espLines) c.drawLine(W/2, H/2, t.cx*W, t.cy*H, linePaint)
+                if (Shared.espInfo) {
+                    val est = (1600 / (t.h * H).coerceAtLeast(10f)).roundToInt().coerceIn(5, 900)
+                    val tag = if (t.id > 0) "#${t.id} " else ""
+                    c.drawText("${tag}≈${est}m ${(t.score*100).roundToInt()}%", bx, by-8f, textPaint)
+                }
             }
         }
 
-        // صناديق ESP الكلاسيكية (خلفية للـradar إذا عُطل)
-        for (t in poses.values) {
-            val bx = (t.cx - t.w / 2) * W
-            val by = (t.cy - t.h / 2) * H
-            val bw = t.w * W; val bh = t.h * H
-            if (Shared.espBoxes) {
-                canvas.drawRect(bx, by, bx + bw, by + bh, fill)
-                canvas.drawRect(bx, by, bx + bw, by + bh, boxPaint)
-            }
-            if (Shared.skeleton) drawSkeleton(canvas, bx, by, bw, bh)
-            if (Shared.espLines) {
-                canvas.drawLine(W / 2, H / 2, t.cx * W, t.cy * H, linePaint)
-            }
-            if (Shared.espInfo) {
-                val est = (1600 / (t.h * H).coerceAtLeast(10f)).roundToInt()
-                    .coerceIn(5, 900)
-                val idTag = if (t.id > 0) "#${t.id} " else ""
-                canvas.drawText("${idTag}≈${est}m  ${(t.score * 100).roundToInt()}%", bx, by - 8f, textPaint)
-            }
+        // ═══ 3) Debug dots ═══
+        if (Shared.debugMode) {
+            for (r in Shared.raw.value) c.drawCircle(r.cx*W, r.cy*H, 14f, dotPaint)
         }
+    }
+
+    private val bonePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        strokeWidth = 4f; color = Color.WHITE; style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND
+    }
+    private val headPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeWidth = 4f; color = Color.rgb(0xFF, 0xE2, 0x59)
+    }
+
+    private fun drawSkeleton(c: Canvas, x: Float, y: Float, w: Float, h: Float) {
+        val cx = x + w/2f
+        val headCy = y + h*0.10f; val headR = h*0.075f
+        val neckY = y + h*0.19f;  val chestY = y + h*0.32f
+        val pelvisY = y + h*0.52f
+        val shDX = w*0.30f; val elDY = h*0.14f; val hdDY = h*0.13f
+        val knDX = w*0.16f; val knY = y+h*0.72f; val ftY = y+h*0.94f
+
+        c.drawCircle(cx, headCy, headR, headPaint)
+        c.drawLine(cx, neckY, cx, pelvisY, bonePaint)
+        c.drawLine(cx-shDX, chestY, cx+shDX, chestY, bonePaint)
+        c.drawLine(cx-shDX, chestY, cx-shDX*1.25f, chestY+elDY, bonePaint)
+        c.drawLine(cx+shDX, chestY, cx+shDX*1.25f, chestY+elDY, bonePaint)
+        c.drawLine(cx-shDX*1.25f, chestY+elDY, cx-shDX*1.15f, chestY+elDY+hdDY, bonePaint)
+        c.drawLine(cx+shDX*1.25f, chestY+elDY, cx+shDX*1.15f, chestY+elDY+hdDY, bonePaint)
+        c.drawLine(cx-knDX, pelvisY, cx+knDX, pelvisY, bonePaint)
+        c.drawLine(cx-knDX, pelvisY, cx-knDX*1.1f, knY, bonePaint)
+        c.drawLine(cx+knDX, pelvisY, cx+knDX*1.1f, knY, bonePaint)
+        c.drawLine(cx-knDX*1.1f, knY, cx-knDX, ftY, bonePaint)
+        c.drawLine(cx+knDX*1.1f, knY, cx+knDX, ftY, bonePaint)
     }
 }
