@@ -82,6 +82,8 @@ object ShizukuHelper {
     }
 
     /** تسخين: يبدأ ربط الخدمة مبكرًا — يجعل أول أمر حقيقي سريعًا */
+    fun isWarmed(): Boolean = warmedUp
+
     fun warmUp() {
         try {
             if (!granted()) return
@@ -91,7 +93,7 @@ object ShizukuHelper {
             ).daemon(true).tag("zoro-cmd").version(2).processNameSuffix("cmd")
             Shizuku.bindUserService(args, object : ServiceConnection {
                 override fun onServiceConnected(n: ComponentName?, b: IBinder?) { warmedUp = true }
-                override fun onServiceDisconnected(n: ComponentName?) {}
+                override fun onServiceDisconnected(n: ComponentName?) { warmedUp = false }
             })
         } catch (_: Throwable) {}
     }

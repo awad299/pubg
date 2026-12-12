@@ -55,15 +55,22 @@ class AimAssistService : AccessibilityService() {
             running = true
             while (running) {
                 try {
-                    // ═══ الرادار الفوري (ذاكرة) أولوية — البصري خطة بديلة فقط ═══
+                    // ═══ الرادار: الفوري أولوية، البصري fallback ═══
                     if (Shared.gameVisible && Shared.memoryRadar && Shared.radarReady) {
-                        memoryRadarTick()          // قراءة أهداف من الذاكرة كل 100ms — فوري
+                        memoryRadarTick()
                     } else if (Shared.gameVisible && Shared.accCaptureActive) {
-                        shoot()                    // الرادار البصري (fallback)
+                        shoot()
                     }
                     if (Shared.ghostMode.not() && Shared.aimEnabled && Shared.gameVisible) step()
                     if (Shared.vibAlert && Shared.gameVisible) proximityAlert()
-                    SystemClock.sleep(if (Shared.memoryRadar && Shared.radarReady) 10L else 14L)
+                    // 🛌 نوم ديناميكي: بدون ذاكرة واللعبة موجودة = 100ms فقط
+                    SystemClock.sleep(
+                        when {
+                            Shared.memoryRadar && Shared.radarReady -> 10L
+                            Shared.gameVisible -> 50L
+                            else -> 100L
+                        }
+                    )
                 } catch (_: Throwable) { }
             }
         }
