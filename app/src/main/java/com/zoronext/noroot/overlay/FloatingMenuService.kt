@@ -216,6 +216,26 @@ class FloatingMenuService : android.app.Service() {
         })
         btn("إيقاف سنابات الشاشة", { ScreenCaptureService.stop(this) })
 
+        title("🧰 تشخيص")
+        btn("📡 حالة المحرك (Ping)", {
+            val f = com.zoronext.noroot.assist.AimAssistService.lastFrame
+            val acc = try {
+                android.provider.Settings.Secure.getString(
+                    contentResolver, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+                )?.contains("com.zoronext.noroot") == true
+            } catch (_: Throwable) { false }
+            android.app.AlertDialog.Builder(this)
+                .setTitle("📡 الحالة المباشرة")
+                .setMessage(
+                    "خدمة الوصول: ${if (acc) "مفعّلة ✅" else "مغلقة ❌"}\n" +
+                    "لقطة أخيرة: ${if (f != null) "${f.width}×${f.height} ✅" else "لا توجد ❌"}\n" +
+                    "أهداف حالية: ${Shared.targets.value.size}\n" +
+                    "الالتقاط: ${if (Shared.accCaptureActive) "مفعل" else "مغلق"}"
+                )
+                .setPositiveButton("موافق", null)
+                .show()
+        })
+
         p.visibility = LinearLayout.GONE
 
         /* الشريط العلوي: حالة الخدمة بزر تشغيل مباشر */
@@ -237,7 +257,10 @@ class FloatingMenuService : android.app.Service() {
                         statusLine.text = "❌ خدمة الوصول مغلقة — اضغط هنا لتفعيلها"
                         statusLine.setTextColor(Color.parseColor("#FF6B6B"))
                         statusLine.setOnClickListener {
-                            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                            startActivity(
+                                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
                         }
                     } else if (!svc) {
                         statusLine.text = "⏳ الخدمة تشتغل… ينتظر أول لقطة"
