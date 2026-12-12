@@ -20,8 +20,8 @@ android {
         applicationId = "com.zoronext.noroot"
         minSdk = 26
         targetSdk = 34
-        versionCode = 22
-        versionName = "4.0-native"
+        versionCode = 23
+        versionName = "4.2"
     }
 
     buildTypes {

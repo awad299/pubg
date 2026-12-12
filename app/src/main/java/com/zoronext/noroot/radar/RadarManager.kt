@@ -21,16 +21,33 @@ object RadarManager {
 
     fun findPidsMatching(ctx: Context, fragment: String): List<Int> {
         val out = mutableListOf<Int>()
+
+        // ═══ المسار 1: ActivityManager (يعمل بلا تصاريح على كل الأندرويد) ═══
+        try {
+            val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+            val processes = am.runningAppProcesses ?: emptyList()
+            for (p in processes) {
+                if (p.processName.contains(fragment, true)) {
+                    if (!out.contains(p.pid)) out.add(p.pid)
+                }
+            }
+        } catch (_: Throwable) {}
+
+        // ═══ المسار 2: procfs (yfiton售后 second chance) ═══
         try {
             val dir = java.io.File("/proc")
             for (d in dir.listFiles()?.filter { it.name.all(Char::isDigit) } ?: emptyList()) {
                 try {
                     val cmdline = java.io.File(d, "cmdline").readBytes()
                         .toString(Charsets.UTF_8).trim('\u0000')
-                    if (cmdline.contains(fragment, true)) out.add(d.name.toInt())
+                    if (cmdline.contains(fragment, true)) {
+                        val pid = d.name.toInt()
+                        if (!out.contains(pid)) out.add(pid)
+                    }
                 } catch (_: Throwable) {}
             }
         } catch (_: Throwable) {}
+
         return out
     }
 
@@ -47,11 +64,22 @@ object RadarManager {
     fun bootstrapScan(pattern: String? = null): Map<String, Long> {
         if (attachedPid == 0) attachPubg()
         if (attachedPid == 0) return emptyMap()
-        return try {
-            NativeScanner.scan(attachedPid, pattern) ?: emptyMap()
-        } catch (t: Throwable) {
-            emptyMap()
-        }.also {
+
+        // مسح أساسي: تحقق من الوصول لمنطقة libUE4
+        val result = mutableMapOf<String, Long>()
+        try {
+            val libStart = NativeScanner.getLibUE4Region(attachedPid, true)
+            val libEnd   = NativeScanner.getLibUE4Region(attachedPid, false)
+            if (libStart != 0) {
+                result["libUE4_start_lo32"] = libStart.toLong() and 0xFFFFFFFFL
+                result["libUE4_end_lo32"]   = libEnd.toLong() and 0xFFFFFFFFL
+            }
+            // FName "None" hint
+            val hint = NativeScanner.scan(attachedPid, null)
+            hint?.forEach { (k,v) -> result[k] = v }
+        } catch (_: Throwable) {}
+
+        return result.also {
             lastUpdateMs = System.currentTimeMillis()
             lastScanOk = it.isNotEmpty()
             gNamesHint = it["FName_none_hint"] ?: 0L

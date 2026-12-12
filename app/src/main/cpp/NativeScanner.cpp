@@ -292,4 +292,17 @@ Java_com_zoronext_noroot_radar_NativeScanner_getLibUE4Region(
     return (jint)(v & 0xFFFFFFFF);  // lower 32 bits (offset)
 }
 
+// فحص إمكانية الاتصال بعملية أخرى (من دون روت)
+JNIEXPORT jboolean JNICALL
+Java_com_zoronext_noroot_radar_NativeScanner_canAttach(
+    JNIEnv*, jclass, jint pid)
+{
+    if (pid <= 0) return JNI_FALSE;
+    char p[64]; snprintf(p,sizeof(p),"/proc/%d/mem",pid);
+    int fd=open(p,O_RDONLY);
+    if(fd<0)return JNI_FALSE;
+    close(fd);
+    return JNI_TRUE;
+}
+
 } // extern "C"
