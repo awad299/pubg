@@ -15,6 +15,7 @@ import android.view.WindowManager
 import android.widget.Button
 import android.widget.CompoundButton
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import com.zoronext.noroot.App
@@ -28,7 +29,7 @@ class FloatingMenuService : android.app.Service() {
 
     private var wm: WindowManager? = null
     private var bubble: LinearLayout? = null
-    private var panel: LinearLayout? = null
+    private var panel: ViewGroup? = null
     private var uiHandler: android.os.Handler? = null
 
     override fun onBind(intent: Intent?) = null
@@ -38,6 +39,7 @@ class FloatingMenuService : android.app.Service() {
         super.onCreate()
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return }
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        val scrH = resources.displayMetrics.heightPixels
 
         val dp = { v: Int ->
             TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
@@ -103,9 +105,23 @@ class FloatingMenuService : android.app.Service() {
         })
         fun sw(label: String, init: () -> Boolean, onChange: (Boolean) -> Unit): CompoundButton {
             val s = Switch(this)
-            s.text = label; s.setTextColor(Color.WHITE); s.isChecked = init()
+            s.text = label; s.setTextSize(15f)
+            // ألوان واضحة: أخضر عند التشغيل، رمادي عند الإيقاف
+            val sl = android.content.res.ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                intArrayOf(Color.parseColor("#39FF8A"), Color.parseColor("#556072"))
+            )
+            s.trackTintList = sl
+            s.thumbTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+            s.setTextColor(Color.WHITE)
+            s.isChecked = init()
+            // الصف كله يبدّل المفتاح (مساحة لمس كبيرة)
+            val wrap = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, dp(7), 0, dp(7))
+                setOnClickListener { s.toggle() }
+            }
             s.setOnCheckedChangeListener { _, checked -> onChange(checked) }
-            val wrap = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(4), 0, dp(4)) }
             wrap.addView(s)
             p.addView(wrap)
             return s
@@ -139,9 +155,9 @@ class FloatingMenuService : android.app.Service() {
         h.post(tick)
 
         title("⚡ النظام التلقائي v2")
-        sw("رادار ذاتي (بلا معايرة)", { Shared.autoMode }, { Shared.autoMode = it })
-        sw("الهيكل العظمي 🦴", { Shared.skeleton }, { Shared.skeleton = it })
-        sw("📷 الالتقاط التلقائي", { Shared.accCaptureActive }, { Shared.accCaptureActive = it })
+        sw("رادار ذاتي (بلا معايرة)", { Shared.autoMode }, { Shared.autoMode = it; Shared.saveProfile(this) })
+        sw("الهيكل العظمي 🦴", { Shared.skeleton }, { Shared.skeleton = it; Shared.saveProfile(this) })
+        sw("📷 الالتقاط التلقائي", { Shared.accCaptureActive }, { Shared.accCaptureActive = it; Shared.saveProfile(this) })
 
         title("🔍 مدى الكشف")
         btn("دقة العدو: ${Shared.analysisRes}px (اضغط للتبديل)", {
@@ -201,15 +217,61 @@ class FloatingMenuService : android.app.Service() {
         btn("إيقاف سنابات الشاشة", { ScreenCaptureService.stop(this) })
 
         p.visibility = LinearLayout.GONE
-        val plp = WindowManager.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
+
+        /* الشريط العلوي: حالة الخدمة بزر تشغيل مباشر */
+        val statusLine = TextView(this).apply {
+            text = ""
+            textSize = 13f
+            setPadding(0, dp(2), 0, dp(6))
+        }
+        p.addView(statusLine, 0)
+        val stTick = object : Runnable {
+            override fun run() {
+                try {
+                    val acc = Settings.Secure.getString(
+                        contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+                    )?.contains("com.zoronext.noroot") == true
+                    val svc = com.zoronext.noroot.assist.AimAssistService.lastFrame != null
+                    val n = Shared.targets.value.size
+                    if (!acc) {
+                        statusLine.text = "❌ خدمة الوصول مغلقة — اضغط هنا لتفعيلها"
+                        statusLine.setTextColor(Color.parseColor("#FF6B6B"))
+                        statusLine.setOnClickListener {
+                            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                        }
+                    } else if (!svc) {
+                        statusLine.text = "⏳ الخدمة تشتغل… ينتظر أول لقطة"
+                        statusLine.setTextColor(Color.parseColor("#FFD75E"))
+                        statusLine.setOnClickListener(null)
+                    } else {
+                        statusLine.text = "✅ الرادار يعمل — لقطات حية واصلة"
+                        statusLine.setTextColor(Color.parseColor("#39FF8A"))
+                        statusLine.setOnClickListener(null)
+                    }
+                } catch (_: Throwable) {}
+                uiHandler?.postDelayed(this, 700)
+            }
+        }
+        stTick.run()
+
+        /* لف اللوحة داخل Scroll بارتفاع 65% من الشاشة */
+        val sv = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = true
+            addView(p, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        p.visibility = LinearLayout.VISIBLE
+
+        val plp = WindowManager.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            (scrH * 0.62f).toInt(),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-            PixelFormat.TRANSLUCENT).apply {
-            gravity = Gravity.TOP or Gravity.START; x = dp(20); y = dp(200)
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.START
         }
-        wm!!.addView(p, plp)
-        panel = p
+        wm!!.addView(sv, plp)
+        panel = sv
     }
 
     private fun toastCalc() {

@@ -171,7 +171,7 @@ object EspEngine {
             ) flag = 2
 
             // تلقائي: بكسل غريب عن الخلفية بشدة + تشبّع/تباين معقول
-            if (auto && flag == 0 && bgDiff(x, y, r8, g8, b8) > 0.45f && s > 0.10f && v > 0.18f) flag = 4
+            if (auto && flag == 0 && bgDiff(x, y, r8, g8, b8) > 0.35f && s > 0.08f && v > 0.15f) flag = 4
 
             out[i] = flag.toByte()
         }
