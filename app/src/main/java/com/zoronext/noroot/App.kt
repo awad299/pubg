@@ -61,6 +61,7 @@ object Shared {
     var satMin = 0.22f
     var valMin = 0.30f
     var sensHigh = false
+    var maxYTargets = 8      // اقصى عدد أهداف تُرسم
 
     // إنذار اهتزاز
     var vibAlert = true
