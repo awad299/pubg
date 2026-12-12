@@ -45,6 +45,10 @@
             android:text="✨ Shizuku: تحسين رسوم إضافي (اختياري)"
             android:layout_width="match_parent" android:layout_height="wrap_content"/>
 
+        <Button android:id="@+id/btn_native_radar"
+            android:text="🔬 محرك الرادار الأصلي (تجربة عناوين الذاكرة)"
+            android:layout_width="match_parent" android:layout_height="wrap_content"/>
+
         <Button android:id="@+id/btn_stop_all"
             android:text="⛔ إيقاف كل شيء"
             android:layout_width="match_parent" android:layout_height="wrap_content"/>

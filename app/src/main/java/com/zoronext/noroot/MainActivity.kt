@@ -22,11 +22,14 @@ import com.zoronext.noroot.overlay.EspOverlayService
 import com.zoronext.noroot.overlay.FloatingMenuService
 import com.zoronext.noroot.perf.GameBooster
 import com.zoronext.noroot.perf.ShizukuHelper
+import com.zoronext.noroot.radar.NativeScanner
+import com.zoronext.noroot.radar.RadarManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : AppCompatActivity() {
 
@@ -122,8 +125,50 @@ class MainActivity : AppCompatActivity() {
             toast("تم الإيقاف")
         }
 
+        // ═══ زر اختبار المحرك Native ═══
+        findViewById<Button>(R.id.btn_native_radar).setOnClickListener {
+            scope.launch(Dispatchers.IO) {
+                val attached = RadarManager.attachPubg()
+                val pid = RadarManager.attachedPid
+                val sb = StringBuilder()
+                sb.append("🎮 عملية اللعبة: ")
+                if (attached) sb.append("PID=").append(pid).append(" ✅")
+                else sb.append("غير مشغلة ❌")
+                sb.append("\n\n")
+                if (attached) {
+                    val result = RadarManager.bootstrapScan(null)
+                    sb.append("📚 نتائج المسح:\n")
+                    if (result.isEmpty()) {
+                        sb.append("  — لا نتائج (sandbox restriction)\n")
+                        sb.append("  التشخيص: جهازك يعمل بمستوى app-UID العادي،\n")
+                        sb.append("  للقراءة من عملية أخرى نحتاج Shizuku shell-UID.\n")
+                        sb.append("  اضغط زر Shizuku بالأسفل ثم أعد المحاولة.")
+                    } else {
+                        for ((k, v) in result.entries.take(6)) {
+                            sb.append("  ").append(k).append(" → 0x")
+                               .append(java.lang.Long.toHexString(v)).append("\n")
+                        }
+                        sb.append("\n✅ المحرك يعمل!")
+                    }
+                } else {
+                    sb.append("افتح ببجي أولًا ثم اضغط الزر مرة ثانية.")
+                }
+                withContextMain(sb.toString())
+            }
+        }
+
         showDisclaimerOnce()
         refreshStatus()
+    }
+
+    private fun withContextMain(text: String) {
+        runOnUiThread {
+            AlertDialog.Builder(this)
+                .setTitle("🔬 محرك الرادار الأصلي")
+                .setMessage(text)
+                .setPositiveButton("موافق", null)
+                .show()
+        }
     }
 
     private fun instance_lastCrash(): String? = com.zoronext.noroot.App.instance.lastCrash()
