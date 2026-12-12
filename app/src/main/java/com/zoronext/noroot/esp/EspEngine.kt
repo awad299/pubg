@@ -148,8 +148,11 @@ object EspEngine {
     }
 
     private fun classify(px: IntArray, out: ByteArray) {
-        val lo = min(Shared.hueLow, Shared.hueHigh); val hi = max(Shared.hueLow, Shared.hueHigh)
-        val wrap = Shared.hueLow > Shared.hueHigh
+        // ═══ إصلاح جوهري: النطاق الملتف (مثل 330→25) يُقاس دائريًا كما هو ═══
+        // (الكود القديم قلب النطاق فصار "كل الألوان" ← بلوب عملاق ← صفر أهداف!)
+        val lo = Shared.hueLow
+        val hi = Shared.hueHigh
+        val wrap = lo > hi                    // مثال: 330→25 = أحمر يلف عبر الصفر
         val skin = Shared.skinDetect
         val auto = Shared.autoMode
         for (i in px.indices) {
@@ -166,7 +169,7 @@ object EspEngine {
             val x = i % smallW; val y = i / smallW
             var flag = 0
 
-            // نطاق المعايرة (إن وُجد)
+            // نطاق المعايرة (دائري صحيح: 330→25 يلتقط 330-360 و0-25)
             if (s >= Shared.satMin && v >= Shared.valMin && d > 0f) {
                 var h = when {
                     mx == r -> 60f * (((g - b) / d) % 6f)
@@ -174,7 +177,7 @@ object EspEngine {
                     else -> 60f * (((r - g) / d) + 4f)
                 }
                 if (h < 0) h += 360f
-                val ok = if (wrap) h >= lo || h <= hi else h in lo..hi
+                val ok = if (wrap) (h >= lo || h <= hi) else (h in lo..hi)
                 if (ok) flag = 1
             }
 
