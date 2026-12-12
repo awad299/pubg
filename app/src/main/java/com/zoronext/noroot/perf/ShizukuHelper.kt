@@ -48,24 +48,26 @@ object ShizukuHelper {
     }
 
     /**
-     * ⚡ التنفيذ عبر Shizuku UserService — يعمل متزامنًا بمهلة 4 ثواني.
-     * daemon=true يعيد استخدام عملية الخدمة بين الاستدعاءات (سريع بعد الأولى).
+     * ⚡ v5.4: مهلة تكيفية — أول استدعاء 15 ثانية (إنشاء عملية الخدمة)، البقية 3 ثواني.
      */
+    @Volatile private var warmedUp = false
     fun execShell(cmd: String): String {
         if (!granted()) return "shizuku-not-granted"
+        val timeoutSec = if (warmedUp) 3L else 15L
         val latch = CountDownLatch(1)
         var out = ""
         val args = Shizuku.UserServiceArgs(
             ComponentName(BuildConfigHolder.PKG, CmdService::class.java.name)
         ).daemon(true).tag("zoro-cmd").version(2)
-         .processNameSuffix("cmd")   // ← الشازن المطلوب في Shizuku 13+: بدونها ينهار الربط
+         .processNameSuffix("cmd")
 
         val conn = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
                 try {
                     val p = ICmd.Stub.asInterface(binder)
                     out = p?.run(cmd) ?: "null-proxy"
-                } catch (t: Throwable) { out = "err:${t.message?.take(60)}" }
+                } catch (t: Throwable) { out = "err:${t.message?.take(80)}" }
+                warmedUp = true
                 latch.countDown()
             }
             override fun onServiceDisconnected(name: ComponentName?) {}
@@ -73,10 +75,10 @@ object ShizukuHelper {
         try {
             Shizuku.bindUserService(args, conn)
         } catch (t: Throwable) {
-            return "bind-err:${t.message?.take(40)}"
+            return "bind-err:${t.message?.take(80)}"
         }
-        latch.await(4, TimeUnit.SECONDS)
-        return out.ifBlank { "timeout" }
+        latch.await(timeoutSec, TimeUnit.SECONDS)
+        return out.ifBlank { "timeout(${timeoutSec}s)" }
     }
 
     suspend fun exec(ctx: Context, cmd: String): String = withContext(Dispatchers.IO) {

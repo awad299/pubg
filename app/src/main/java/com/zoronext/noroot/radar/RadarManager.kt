@@ -48,7 +48,7 @@ object RadarManager {
             try { android.os.Process.killProcess(0) } catch (_: Throwable) {}  // noop check
         }
 
-        // ═══ المسار 1: Shizuku execShell (sync 4s cap) ═══
+        // ═══ المسار 1: Shizuku execShell (متزامن، أول محاولة 15 ثانية) ═══
         if (ShizukuHelper.granted()) {
             for (pkg in PKGS) {
                 val out = ShizukuHelper.execShell("pidof $pkg")
@@ -58,6 +58,8 @@ object RadarManager {
                     attachedPid = pid
                     return true
                 }
+                // timeout → لا تستمر بالحزم الباقية، نفس الحالة
+                if (out.startsWith("timeout")) break
             }
         } else {
             lastDiag = "Shizuku غير ممنوح"

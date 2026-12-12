@@ -278,6 +278,8 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refreshStatus()
+        // 🔥 تسخين Shizuku عند الفتح — يجعل زر التجربة سريعًا
+        Thread { com.zoronext.noroot.perf.ShizukuHelper.warmUp() }.start()
         // تشغيل ذاتي: إذا التصاريح ممنوحة من جلسة سابقة، شغّل كل شيء بلا ضغطة
         if (Settings.canDrawOverlays(this) && isAccOn()) {
             FloatingMenuService.start(this)
