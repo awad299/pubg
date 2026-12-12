@@ -166,6 +166,7 @@ class FloatingMenuService : android.app.Service() {
         btn("قوة − ", { Shared.aimStrength = (Shared.aimStrength - 0.1f).coerceAtLeast(0.1f) })
 
         title("محرك الرؤية")
+        sw("📷 رادار بلا تسجيل شاشة (خدمة الوصول)", { Shared.accCaptureActive }, { Shared.accCaptureActive = it })
         btn("FPS + (${Shared.detectorFps})", {
             Shared.detectorFps = if (Shared.detectorFps >= 30) 10 else Shared.detectorFps + 5
         })

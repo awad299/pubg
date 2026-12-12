@@ -38,8 +38,10 @@ class MainActivity : AppCompatActivity() {
             if (r.resultCode == Activity.RESULT_OK && r.data != null) {
                 ScreenCaptureService.start(this, r.resultCode, r.data!!)
                 toast("بدأ محرك الرؤية ✅")
-                refreshStatus()
-            } else toast("تم رفض التسجيل ❌")
+            } else {
+                toast("انرفض التسجيل — استخدم وضع خدمة الوصول (الأفضل لسامسونج)")
+            }
+            refreshStatus()
         }
 
     private val notificationsLauncher =
@@ -55,8 +57,25 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.btn_capture).setOnClickListener {
             ensureNotificationPerm()
-            val pm = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            captureLauncher.launch(pm.createScreenCaptureIntent())
+            AlertDialog.Builder(this)
+                .setTitle("اختر طريقة التقاط الشاشة")
+                .setMessage(
+                    "لجوالك السامسونج (One UI 8):\n\n" +
+                    "⚡ وضع خدمة الوصول — بدون نافذة تسجيل، يتجاوز منع سامسونج (موصى به)\n\n" +
+                    "🎬 وضع تسجيل الشاشة — التقليدي، قد يمنعه الحاجب تلقائي"
+                )
+                .setPositiveButton("⚡ خدمة الوصول") { d, _ ->
+                    Shared.accCaptureActive = true
+                    Toast.makeText(this, "شغّل خدمة الوصول ثم عد للزر — الرادار يشتغل مباشرة", Toast.LENGTH_LONG).show()
+                    if (!isAccOn()) startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    d.dismiss()
+                }
+                .setNegativeButton("🎬 تسجيل الشاشة") { d, _ ->
+                    val pm = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                    captureLauncher.launch(pm.createScreenCaptureIntent())
+                    d.dismiss()
+                }
+                .show()
         }
         findViewById<Button>(R.id.btn_float).setOnClickListener {
             FloatingMenuService.start(this)
@@ -118,7 +137,7 @@ class MainActivity : AppCompatActivity() {
     private fun refreshStatus() {
         val sb = StringBuilder("الحالة:\n")
         sb.append(if (Settings.canDrawOverlays(this)) "  ✔ العرض فوق التطبيقات\n" else "  ✖ العرض فوق التطبيقات\n")
-        sb.append(if (isAccOn()) "  ✔ خدمة الوصول (Aim Assist)\n" else "  ✖ خدمة الوصول (Aim Assist)\n")
+        sb.append(if (isAccOn()) "  ✔ خدمة الوصول (Aim Assist + رادار)\n" else "  ✖ خدمة الوصول (مطلوبة للرادار الجديد)\n")
         sb.append(if (ShizukuHelper.available()) "  ✔ Shizuku متوفر\n" else "  ✖ Shizuku غير مثبت (اختياري)\n")
         status.text = sb.toString()
     }

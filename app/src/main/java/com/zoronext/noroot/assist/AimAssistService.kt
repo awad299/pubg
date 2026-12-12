@@ -18,9 +18,11 @@ class AimAssistService : AccessibilityService() {
 
     private var running = false
     private var lastFire = 0L
+    private var lastShot = 0L
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        // القدرة canTakeScreenshot معرفة في XML وترتبط تلقائيًا عند الاتصال
         Thread(AssistLoop()).apply { name = "aim"; priority = Thread.NORM_PRIORITY + 2; start() }
     }
 
@@ -33,10 +35,45 @@ class AimAssistService : AccessibilityService() {
             running = true
             while (running) {
                 try {
+                    if (Shared.accCaptureActive) shoot()      // رادار بلا تسجيل شاشة
                     if (Shared.aimEnabled) step()
-                    SystemClock.sleep(18L)
+                    SystemClock.sleep(14L)
                 } catch (_: Throwable) { }
             }
+        }
+
+        /** التقاط عبر خدمة الوصول: يتجاوز حظر سامسونج للتسجيل تمامًا */
+        private fun shoot() {
+            val now = System.currentTimeMillis()
+            val interval = 1000L / Shared.detectorFps.coerceIn(5, 20)
+            if (now - lastShot < interval) return
+            lastShot = now
+            try {
+                takeScreenshot(
+                    android.view.Display.DEFAULT_DISPLAY,
+                    androidx.core.content.ContextCompat.getMainExecutor(this@AimAssistService),
+                    object : android.accessibilityservice.AccessibilityService.TakeScreenshotCallback {
+                        override fun onSuccess(result: android.accessibilityservice.AccessibilityService.ScreenshotResult) {
+                            try {
+                                val hw = android.graphics.Bitmap.wrapHardwareBuffer(
+                                    result.hardwareBuffer,
+                                    android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB)
+                                )
+                                val soft = hw?.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+                                result.hardwareBuffer.close()
+                                hw?.recycle()
+                                if (soft != null) {
+                                    val t = com.zoronext.noroot.esp.EspEngine.analyze(soft)
+                                    Shared.publish(t)
+                                    Shared.markFrame()
+                                    soft.recycle()
+                                }
+                            } catch (_: Throwable) {}
+                        }
+                        override fun onFailure(errorCode: Int) {}
+                    }
+                )
+            } catch (_: Throwable) {}
         }
 
         private fun step() {

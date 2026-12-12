@@ -34,6 +34,9 @@ object Shared {
     var maxYTargets = 6      // اقصى عدد اهداف
     var sensHigh    = false  // حساسية عالية: التقاط أهداف أصغر/أبعد
 
+    /* وضع الالتقاط الجديد عبر خدمة الوصول (بلا تسجيل شاشة = بلا حظر سامسونج) */
+    var accCaptureActive = false
+
     /** نطاقات HSV الخاصة بلون زي/شعار الخصم على جهازك (تُعاير من الإعدادات) */
     var hueLow  = 340f
     var hueHigh = 20f
