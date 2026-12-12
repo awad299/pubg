@@ -19,8 +19,8 @@ object NativeScanner {
     /** قراءة مصفوفة بايتات من ذاكرة اللعبة (للمراحل المتقدمة) */
     external fun readMemory(pid: Int, addr: Long, len: Int): ByteArray?
 
-    /** منطقة libUE4 داخل عملية اللعبة (بداية/نهاية) */
-    external fun getLibUE4Region(pid: Int, wantStart: Boolean): Int
+    /** عنوان بداية/نهاية libUE4 داخل عملية اللعبة (64-bit كامل) */
+    external fun getLibUE4Region(pid: Int, wantStart: Boolean): Long
 
     /** فحص إمكانية قراءة ذاكرة عملية أخرى من هذه العملية */
     external fun canAttach(pid: Int): Boolean

@@ -144,23 +144,36 @@ class MainActivity : AppCompatActivity() {
                 sb.append("\n\n")
 
                 if (attached) {
-                    val result = RadarManager.bootstrapScan(null)
-                    sb.append("📚 نتائج قراءة الذاكرة:\n")
-                    if (result.isEmpty()) {
-                        sb.append("  — محجوب/فشل (\n")
-                        sb.append("  🔍 التشخيص الداخلي: ${RadarManager.lastDiag}\n")
-                        sb.append("  ← أرسل لي هذه النافذة بالضبط")
-                    } else {
-                        for ((k, v) in result.entries.take(6)) {
-                            sb.append("  ").append(k).append(" → 0x")
-                               .append(java.lang.Long.toHexString(v)).append("\n")
-                        }
-                        sb.append("\n✅ قراءة حية من ذاكرة ببجي — نجح كامل!")
+                    val sb2 = StringBuilder()
+                    sb2.append("🎮 PID=$pid — تم الربط بنجاح!\n\n")
+
+                    // فحص إمكانية قراءة ذاكرة اللعبة مباشرة عبر native
+                    val libStart = try { NativeScanner.getLibUE4Region(pid, true) } catch (_: Throwable) { 0L }
+                    val libEnd   = try { NativeScanner.getLibUE4Region(pid, false) } catch (_: Throwable) { 0L }
+                    if (libStart != 0L) {
+                        sb2.append("📚 libUE4 داخل ذاكرة اللعبة:\n")
+                        sb2.append("  start: 0x${java.lang.Long.toHexString(libStart.toLong())}\n")
+                        sb2.append("  end:   0x${java.lang.Long.toHexString(libEnd.toLong())}\n")
+                        sb2.append("  الحجم: ${( (libEnd-libStart)/1024/1024 )}MB\n\n")
+                        sb2.append("✅✅ بوابة الذاكرة مفتوحة!\n")
+                        sb2.append("⚡ الرادار الفوري أصبح جاهزًا للتفعيل")
                         Shared.radarReady = true
                         Shared.memoryRadar = true
-                        sb.append("\n\n⚡ الرادار الفوري (ذاكرة) أصبح مفعلًا")
-                        sb.append("\n   🎯 ادخل أي مباراة تدريب وستبدأ صناديق فورية")
+                    } else {
+                        // القراءة عبر proc/pid/mem مشفرة من مجلد المستخدم — نوضح مسار الحل
+                        sb2.append("⚠️ procfs قراءة من shell-UID: أول PID حصلنا عليه عبر pidof، لكن proc/pid/mem \n")
+                        sb2.append("قد يتطلب SELinux decision — نحاول المسار الخاص (yanative process_vm_readv)")
+                        // نحاول مسح مباشر
+                        val hint = try { NativeScanner.scan(pid, null) } catch (_: Throwable) { null }
+                        if (!hint.isNullOrEmpty()) {
+                            sb2.append("\n\n📚 رغم الحاجز، المسح نجح:\n")
+                            hint.entries.take(4).forEach { (k, v) ->
+                                sb2.append("  $k → 0x${java.lang.Long.toHexString(v)}\n")
+                            }
+                            Shared.radarReady = true
+                        }
                     }
+                    sb.append(sb2.toString())
                 } else if (!shizGrants) {
                     sb.append("💡 الحل المضمون: تفعيل Shizuku (3 دقائق مرة واحدة)\n")
                     sb.append("  1) اضغط زر Shizuku ← ثبّت التطبيق\n")

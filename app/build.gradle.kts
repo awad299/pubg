@@ -20,8 +20,8 @@ android {
         applicationId = "com.zoronext.noroot"
         minSdk = 26
         targetSdk = 34
-        versionCode = 31
-        versionName = "6.0-direct"
+        versionCode = 32
+        versionName = "6.1"
     }
 
     buildTypes {

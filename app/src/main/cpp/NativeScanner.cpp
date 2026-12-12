@@ -276,20 +276,21 @@ Java_com_zoronext_noroot_radar_NativeScanner_readMemory(
     return arr;
 }
 
-// إحصاءات المنطقة — للتشخيص
-JNIEXPORT jint JNICALL
+// إحصاءات المنطقة — للتشخيص. v6.1: يعيد Long كامل (عنوان 64-bit حقيقي)
+JNIEXPORT jlong JNICALL
 Java_com_zoronext_noroot_radar_NativeScanner_getLibUE4Region(
     JNIEnv* env, jclass clazz, jint pid, jboolean wantStart)
 {
     std::vector<MemRegion> regs;
     if (!ParseMaps(pid, regs)) return 0;
     uint64_t v = 0;
+    bool found = false;
     for (auto& r : regs) {
         if (!r.isLibUE4) continue;
-        if (wantStart) { if (!v || r.start < v) v = r.start; }
-        else           { if (r.end > v) v = r.end; }
+        if (wantStart) { if (!found || r.start < v) { v = r.start; found = true; } }
+        else           { if (r.end > v) { v = r.end; found = true; } }
     }
-    return (jint)(v & 0xFFFFFFFF);  // lower 32 bits (offset)
+    return (jlong)v;  // 64-bit full address
 }
 
 // فحص إمكانية الاتصال بعملية أخرى (من دون روت)

@@ -70,9 +70,9 @@ object RadarManager {
         try {
             val libStart = NativeScanner.getLibUE4Region(attachedPid, true)
             val libEnd   = NativeScanner.getLibUE4Region(attachedPid, false)
-            if (libStart != 0) {
-                result["libUE4_start_lo32"] = libStart.toLong() and 0xFFFFFFFFL
-                result["libUE4_end_lo32"]   = libEnd.toLong()   and 0xFFFFFFFFL
+            if (libStart != 0L) {
+                result["libUE4_start"] = libStart
+                result["libUE4_end"]   = libEnd
             }
             NativeScanner.scan(attachedPid, null)?.let { result.putAll(it) }
         } catch (t: Throwable) {
