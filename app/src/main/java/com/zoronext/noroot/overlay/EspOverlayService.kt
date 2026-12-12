@@ -189,10 +189,59 @@ private class OverlayView(context: Context) : View(context) {
         } catch (_: Throwable) { }
     }
 
+    /** رادار دائري كبير يعرض مواقع الـMinimap مكبّرة */
+    private var radarBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL; color = Color.argb(140, 8, 14, 24)
+    }
+    private var radarRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE; strokeWidth = 2f; color = Color.argb(180, 0x39, 0xFF, 0x8A)
+    }
+    private var enemyDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL; color = Color.rgb(0xFF, 0x45, 0x45)
+    }
+    private var allyDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL; color = Color.rgb(0x4F, 0xFF, 0x6A)
+    }
+    private var vehicleDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL; color = Color.rgb(0xFF, 0xE2, 0x59)
+    }
+    private var centerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL; color = Color.WHITE
+    }
+
     private fun drawAll(canvas: Canvas) {
         super.onDraw(canvas)
         val W = width.toFloat(); val H = height.toFloat()
         textPaint.textSize = 27f
+
+        // ═══ الرادار الكبير أسفل المنتصف ═══
+        if (Shared.memoryRadar && Shared.radarReady) {
+            val radarR = (W * 0.18f)                      // نصف قطر
+            val cx = W / 2f
+            val cy = H - radarR - 40f                     // فوق الشريط السفلي
+            canvas.drawCircle(cx, cy, radarR, radarBgPaint)
+            canvas.drawCircle(cx, cy, radarR, radarRingPaint)
+            // خطوط crosshair
+            canvas.drawLine(cx - radarR, cy, cx + radarR, cy, radarRingPaint)
+            canvas.drawLine(cx, cy - radarR, cx, cy + radarR, radarRingPaint)
+            // مركز (أنت)
+            canvas.drawCircle(cx, cy, 6f, centerPaint)
+
+            // النقاط من الـMinimap
+            for (t in Shared.targets.value) {
+                val dx = (t.cx - 0.5f) * 2f  // -1..1
+                val dy = (t.cy - 0.5f) * 2f
+                val px = cx + dx * radarR * 0.95f
+                val py = cy + dy * radarR * 0.95f
+                val paint = when {
+                    t.cx > 0 && t.score > 0.9f -> enemyDotPaint   // اصطناعي — minimap dots لها score 1
+                    else -> enemyDotPaint
+                }
+                canvas.drawCircle(px, py, 9f, paint)
+            }
+        }
+
+        // صناديق ESP الكلاسيكية (خلفية للـradar إذا عُطل)
         for (t in poses.values) {
             val bx = (t.cx - t.w / 2) * W
             val by = (t.cy - t.h / 2) * H
@@ -207,7 +256,7 @@ private class OverlayView(context: Context) : View(context) {
             }
             if (Shared.espInfo) {
                 val est = (1600 / (t.h * H).coerceAtLeast(10f)).roundToInt()
-                    .coerceIn(5, 900) // تقدير مسافة عبر ارتفاع الصندوق
+                    .coerceIn(5, 900)
                 val idTag = if (t.id > 0) "#${t.id} " else ""
                 canvas.drawText("${idTag}≈${est}m  ${(t.score * 100).roundToInt()}%", bx, by - 8f, textPaint)
             }

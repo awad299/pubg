@@ -55,7 +55,7 @@ class AimAssistService : AccessibilityService() {
             running = true
             while (running) {
                 try {
-                    // ═══ الرادار: الفوري أولوية، البصري fallback ═══
+                    // ═══ MiniMap Radar هو الرئيسي — فوري ودقيق ═══
                     if (Shared.gameVisible && Shared.memoryRadar && Shared.radarReady) {
                         memoryRadarTick()
                     } else if (Shared.gameVisible && Shared.accCaptureActive) {
@@ -63,27 +63,28 @@ class AimAssistService : AccessibilityService() {
                     }
                     if (Shared.ghostMode.not() && Shared.aimEnabled && Shared.gameVisible) step()
                     if (Shared.vibAlert && Shared.gameVisible) proximityAlert()
-                    // 🛌 نوم ديناميكي: بدون ذاكرة واللعبة موجودة = 100ms فقط
-                    SystemClock.sleep(
-                        when {
-                            Shared.memoryRadar && Shared.radarReady -> 10L
-                            Shared.gameVisible -> 50L
-                            else -> 100L
-                        }
-                    )
+                    SystemClock.sleep(12L)  // 80Hz wakeup loop
                 } catch (_: Throwable) { }
             }
         }
 
-        /** ═══ الحلقة الفورية: قراءة الذاكرة 10x/ثانية — بلا صور إطلاقًا ═══ */
+        /** ═══ الحلقة الفورية: MiniMap Radar — يستخرج من الخريطة المصغرة مباشرة ═══ */
         private var mrLast = 0L
+        private var lastFrameBitmap: android.graphics.Bitmap? = null
+
         private fun memoryRadarTick() {
             val now = System.currentTimeMillis()
-            if (now - mrLast < 100) return   // 10 Hz
+            if (now - mrLast < 80) return   // 12 Hz — يكفي للرادار
             mrLast = now
-            val ents = com.zoronext.noroot.radar.MemoryRadar.readEntities() ?: return
-            if (ents.isEmpty()) return
-            Shared.publish(ents)
+
+            val frame = lastFrameBitmap ?: return
+            if (!com.zoronext.noroot.esp.MiniMapRadar.isMinimapVisible(frame)) return
+
+            val result = com.zoronext.noroot.esp.MiniMapRadar.extract(frame) ?: return
+            val (targets, _) = result
+            if (targets.isEmpty()) return
+
+            Shared.publish(targets)
             Shared.markFrame()
         }
 
@@ -131,17 +132,31 @@ class AimAssistService : AccessibilityService() {
                                 result.hardwareBuffer.close()
                                 hw?.recycle()
                                 if (soft != null) {
-                                    // نسخة متزامنة آمنة لشاشة المعايرة (منع bitmap recycled crash)
-                                    try {
+                                    synchronized(Companion.lock) {
+                                        // لقطتنا للـminimap radar
                                         val keep = soft.copy(Bitmap.Config.ARGB_8888, false)
-                                        synchronized(Companion.lock) {
-                                            lastFrame?.recycle()
-                                            lastFrame = keep
-                                        }
-                                    } catch (_: Throwable) {}
-                                    val t = com.zoronext.noroot.esp.EspEngine.analyze(soft)
-                                    Shared.publish(t)
-                                    Shared.markFrame()
+                                        lastFrame?.recycle()
+                                        lastFrame = keep
+                                    }
+                                    // MiniMap Radar هو المسار الرئيسي الآن
+                                    if (Shared.memoryRadar && Shared.radarReady) {
+                                        try {
+                                            val result = com.zoronext.noroot.esp.MiniMapRadar.extract(soft)
+                                            if (result != null && result.first.isNotEmpty()) {
+                                                Shared.publish(result.first)
+                                                Shared.markFrame()
+                                            } else {
+                                                // fallback: المحرك القديم
+                                                val t = com.zoronext.noroot.esp.EspEngine.analyze(soft)
+                                                Shared.publish(t)
+                                                Shared.markFrame()
+                                            }
+                                        } catch (_: Throwable) {}
+                                    } else {
+                                        val t = com.zoronext.noroot.esp.EspEngine.analyze(soft)
+                                        Shared.publish(t)
+                                        Shared.markFrame()
+                                    }
                                     soft.recycle()
                                 }
                             } catch (_: Throwable) {}
